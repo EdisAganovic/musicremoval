@@ -7,7 +7,6 @@
   --studio-mixer-width: 288px;
   color-scheme: dark;
 }
-.studio-workspace.studio-focus { position: fixed; inset: 0; z-index: 60; height: 100dvh; }
 .studio-header { background: #14191f; flex-shrink: 0; border-color: var(--studio-line); }
 .studio-header > div:last-child { flex-wrap: wrap; }
 .studio-header button { min-height: 30px; }

@@ -86,12 +86,12 @@ export const LibraryItemRow = ({
               isCurrentTrack && isPlaying
                 ? "bg-gradient-to-tr from-emerald-500 to-teal-400 shadow-emerald-500/40 ring-2 ring-emerald-400"
                 : item.model === "spleeter"
-                ? "bg-gradient-to-tr from-blue-600 to-blue-400 shadow-blue-500/20"
+                ? "bg-gradient-to-tr from-primary-600 to-primary-400 shadow-primary-500/20"
                 : item.model === "demucs"
                 ? "bg-gradient-to-tr from-orange-600 to-orange-400 shadow-orange-500/20"
                 : item.model === "both"
                 ? "bg-gradient-to-tr from-emerald-600 to-emerald-400 shadow-emerald-500/20"
-                : "bg-gradient-to-tr from-indigo-600 to-primary-500 shadow-primary-500/20"
+                : "bg-gradient-to-tr from-amber-700 to-primary-500 shadow-primary-500/20"
             }`}
             onClick={(e) => {
               e.stopPropagation();
@@ -204,7 +204,7 @@ export const LibraryItemRow = ({
           {isVideoItem(item) && (item.source_url || item.url) && (
             <button
               type="button"
-              className="p-1.5 bg-sky-500/10 hover:bg-sky-500 text-sky-400 hover:text-white rounded transition-all cursor-pointer"
+              className="p-1.5 bg-primary-400/10 hover:bg-primary-400 text-primary-400 hover:text-dark-950 rounded transition-all cursor-pointer"
               onClick={(e) => {
                 e.stopPropagation();
                 openSourceLink(item);
@@ -242,7 +242,7 @@ export const LibraryItemRow = ({
           )}
           <button
             type="button"
-            className="p-1.5 bg-purple-600/10 hover:bg-purple-600/25 text-purple-300 rounded-lg transition-all border border-purple-500/20 hover:border-purple-500/40 cursor-pointer"
+            className="p-1.5 bg-primary-400/10 hover:bg-primary-400/25 text-primary-400 rounded-lg transition-all border border-primary-400/20 hover:border-primary-400/40 cursor-pointer"
             onClick={(e) => {
               e.stopPropagation();
               const targetPath =

@@ -163,7 +163,7 @@ export const VideoPreviewCard = ({
                   </span>
                 )}
                 {videoInfo.platform && !videoInfo.is_youtube && (
-                  <span className="text-[10px] font-mono text-blue-400 bg-blue-600/20 px-2 py-0.5 rounded capitalize">
+                  <span className="text-[10px] font-mono text-primary-400 bg-primary-400/15 px-2 py-0.5 rounded capitalize">
                     {videoInfo.platform}
                   </span>
                 )}
@@ -265,7 +265,7 @@ export const VideoPreviewCard = ({
                 value={subfolder}
                 onChange={(e) => setSubfolder(e.target.value)}
                 placeholder="folder-name  (leave blank for no subfolder)"
-                className="flex-1 bg-dark-800 text-white text-sm border border-white/10 rounded-lg px-3 py-1.5 outline-none focus:border-blue-500/50 placeholder-gray-600 transition-colors font-mono"
+                className="flex-1 bg-dark-800 text-white text-sm border border-white/10 rounded-lg px-3 py-1.5 outline-none focus:border-primary-400/60 placeholder-gray-600 transition-colors font-mono"
               />
               {subfolder && (
                 <button

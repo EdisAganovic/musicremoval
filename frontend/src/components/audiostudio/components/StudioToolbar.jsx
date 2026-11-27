@@ -1,5 +1,5 @@
 import React from "react";
-import { Search, SlidersHorizontal, Maximize2, Minimize2, Layers } from "lucide-react";
+import { Search, SlidersHorizontal, Layers } from "lucide-react";
 import { StudioLayoutControls } from "./StudioLayoutControls";
 
 export const StudioToolbar = ({
@@ -16,8 +16,6 @@ export const StudioToolbar = ({
   setFitFiveTracks,
   compactTracks,
   setCompactTracks,
-  focusMode,
-  setFocusMode,
   layout,
   updateLayout,
   resetLayout,
@@ -80,11 +78,8 @@ export const StudioToolbar = ({
           </button>
           <button
             aria-pressed={fitFiveTracks}
-            onClick={() => {
-              setFitFiveTracks((value) => !value);
-              if (!fitFiveTracks) setFocusMode(true);
-            }}
-            title="Fill the screen and fit five waveform lanes"
+            onClick={() => setFitFiveTracks((value) => !value)}
+            title="Fit five waveform lanes"
           >
             <Layers size={14} />
             <span>Fit 5</span>
@@ -102,14 +97,6 @@ export const StudioToolbar = ({
             <SlidersHorizontal size={14} />
             <span>Compact</span>
           </button>
-          <button
-            aria-pressed={focusMode}
-            onClick={() => setFocusMode((value) => !value)}
-            title="Expand workspace (Escape to exit)"
-          >
-            {focusMode ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-            <span>{focusMode ? "Exit focus" : "Focus"}</span>
-          </button>
         </div>
       </div>
       {showLayoutControls && (
@@ -119,7 +106,6 @@ export const StudioToolbar = ({
           resetLayout={resetLayout}
           onClose={() => setShowLayoutControls(false)}
           hasVideo={!!activeProject?.video_file}
-          focusMode={focusMode}
           fitFiveTracks={fitFiveTracks}
         />
       )}

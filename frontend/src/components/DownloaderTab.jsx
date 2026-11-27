@@ -789,13 +789,13 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
                             className={`mr-3 px-6 py-2.5 rounded-lg flex items-center space-x-2 font-bold text-sm transition-all min-w-[140px] ${!url
                                 ? 'bg-dark-800 text-gray-600'
                                 : isAnalyzing
-                                    ? 'bg-blue-900/40 text-blue-400 border border-blue-500/30'
+                                    ? 'bg-primary-400/15 text-primary-400 border border-primary-400/30'
                                     : 'bg-white/5 hover:bg-white/10 text-white border border-white/10'
                                 }`}
                         >
                             {isAnalyzing ? (
                                 <>
-                                    <Loader2 className="w-5 h-5 animate-spin text-blue-400 flex-shrink-0" />
+                                    <Loader2 className="w-5 h-5 animate-spin text-primary-400 flex-shrink-0" />
                                     <span>Analyzing...</span>
                                 </>
                             ) : (

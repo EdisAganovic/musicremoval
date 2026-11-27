@@ -131,8 +131,8 @@ export const LibraryToolbar = ({
             disabled={isRefreshing}
             className={`p-2 rounded-xl transition-all border cursor-pointer ${
               isRefreshing
-                ? "bg-blue-600/20 text-blue-400 border-blue-500/50 cursor-not-allowed"
-                : "bg-blue-600/10 hover:bg-blue-600/20 text-blue-400 hover:text-blue-300 border-blue-500/30"
+                ? "bg-primary-400/20 text-primary-400 border-primary-400/50 cursor-not-allowed"
+                : "bg-primary-400/10 hover:bg-primary-400/20 text-primary-400 hover:text-amber-300 border-primary-400/30"
             }`}
             title="Refresh library"
           >

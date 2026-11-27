@@ -25,7 +25,7 @@ const formatTime = (seconds) => {
   return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
 };
 
-const AudioPlayer = () => {
+const AudioPlayer = ({ docked = false }) => {
   const {
     currentTrack,
     isPlaying,
@@ -73,18 +73,23 @@ const AudioPlayer = () => {
 
   return (
     <AnimatePresence>
-      <div className="fixed bottom-5 inset-x-0 z-50 flex justify-center px-4 pointer-events-none">
+      <div
+        className={
+          docked
+            ? "shrink-0 border-t border-white/10 bg-dark-950/95 backdrop-blur-2xl px-3 sm:px-6 py-2.5 z-30"
+            : "fixed bottom-5 inset-x-0 z-50 flex justify-center px-4 pointer-events-none"
+        }
+      >
         <motion.div
           initial={{ y: 80, opacity: 0, scale: 0.95 }}
           animate={{ y: 0, opacity: 1, scale: 1 }}
           exit={{ y: 80, opacity: 0, scale: 0.95 }}
           transition={{ type: "spring", stiffness: 320, damping: 30 }}
-          className="w-full max-w-3xl pointer-events-auto"
+          className={docked ? "w-full max-w-6xl mx-auto" : "w-full max-w-3xl pointer-events-auto"}
         >
-          <div className="relative bg-dark-900/95 backdrop-blur-2xl border border-white/15 shadow-2xl rounded-2xl p-3.5 sm:p-4 text-white overflow-hidden ring-1 ring-primary-500/20">
-          {/* Subtle animated background glow */}
-          <div className="absolute -top-24 -left-24 w-48 h-48 bg-primary-500/15 rounded-full blur-3xl pointer-events-none" />
-          <div className="absolute -bottom-24 -right-24 w-48 h-48 bg-emerald-500/15 rounded-full blur-3xl pointer-events-none" />
+          <div className={docked ? "relative text-white overflow-hidden" : "relative bg-dark-900/95 backdrop-blur-2xl border border-white/15 shadow-2xl rounded-2xl p-3.5 sm:p-4 text-white overflow-hidden ring-1 ring-primary-500/20"}>
+          {/* Subtle studio accent hairline */}
+          <div className="h-px w-full bg-gradient-to-r from-transparent via-primary-400/30 to-transparent mb-2 pointer-events-none" />
 
           {/* Progress Bar Header */}
           <div className="space-y-1 mb-2">
@@ -107,7 +112,7 @@ const AudioPlayer = () => {
               {/* Custom Track */}
               <div className="w-full h-1.5 bg-dark-700/80 rounded-full overflow-hidden relative">
                 <div
-                  className="h-full bg-gradient-to-r from-blue-500 via-primary-500 to-emerald-400 rounded-full transition-all duration-75"
+                  className="h-full bg-gradient-to-r from-primary-600 via-primary-500 to-primary-400 rounded-full transition-all duration-75"
                   style={{ width: `${progressPercent}%` }}
                 />
               </div>
@@ -187,7 +192,7 @@ const AudioPlayer = () => {
               <button
                 onClick={togglePlay}
                 disabled={isLoading}
-                className="w-12 h-12 rounded-full bg-gradient-to-r from-primary-500 to-emerald-400 hover:from-primary-400 hover:to-emerald-300 text-dark-950 font-bold flex items-center justify-center shadow-lg shadow-emerald-500/25 active:scale-95 transition-all"
+                className="w-11 h-11 rounded-full bg-primary-400 hover:bg-amber-300 text-dark-950 font-bold flex items-center justify-center shadow-lg shadow-primary-500/20 active:scale-95 transition-all"
                 title={isPlaying ? "Pause (Space)" : "Play (Space)"}
               >
                 {isLoading ? (

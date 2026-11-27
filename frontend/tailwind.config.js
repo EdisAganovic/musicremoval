@@ -8,29 +8,31 @@ export default {
     extend: {
       colors: {
         dark: {
-          950: '#0b132b',
-          900: '#0f172a',
-          800: '#1e293b',
-          700: '#334155',
-          600: '#475569',
+          950: '#090a0c',
+          900: '#101215',
+          800: '#17191e',
+          700: '#252830',
+          600: '#383c47',
         },
         primary: {
-          400: '#60a5fa',
-          500: '#3b82f6',
-          600: '#2563eb',
+          400: '#f4bf56',
+          500: '#e09f24',
+          600: '#c27e0e',
         },
         accent: {
-          400: '#f472b6',
-          500: '#ec4899',
+          400: '#34d399',
+          500: '#10b981',
         }
       },
       fontFamily: {
-        sans: ['Inter', 'sans-serif'],
+        sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+        display: ['"Space Grotesk"', '"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+        mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
       },
       backgroundImage: {
         'gradient-radial': 'radial-gradient(var(--tw-gradient-stops))',
-        'hero-gradient': 'linear-gradient(to bottom right, #0f172a, #1e293b)',
-        'card-gradient': 'linear-gradient(145deg, rgba(30, 41, 59, 0.7), rgba(15, 23, 42, 0.7))',
+        'hero-gradient': 'linear-gradient(to bottom right, #101215, #17191e)',
+        'card-gradient': 'linear-gradient(145deg, rgba(23, 25, 30, 0.9), rgba(16, 18, 21, 0.9))',
       },
       animation: {
         'gradient-x': 'gradient-x 15s ease infinite',

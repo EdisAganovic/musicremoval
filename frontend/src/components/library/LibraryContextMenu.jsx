@@ -1,6 +1,6 @@
 import React from "react";
 import { createPortal } from "react-dom";
-import { Play, Link, ExternalLink, Edit3, FolderOpen, AudioLines, Sparkles, Trash2, Copy } from "lucide-react";
+import { Play, Link, ExternalLink, Edit3, FolderOpen, AudioLines, Sparkles, Trash2, Copy, Sliders } from "lucide-react";
 import { libraryAPI } from "../../api/index.js";
 import toast from "react-hot-toast";
 
@@ -13,6 +13,7 @@ export const LibraryContextMenu = ({
   handleRename,
   onSeparate,
   onAnalyze,
+  onSendToStudio,
   handleDelete,
 }) => {
   if (!contextMenu) return null;
@@ -51,7 +52,7 @@ export const LibraryContextMenu = ({
               openSourceLink(contextMenu.item);
               setContextMenu(null);
             }}
-            className="w-full px-3 py-2 text-left text-sm text-sky-400 hover:bg-sky-500/10 hover:text-sky-300 flex items-center gap-2 cursor-pointer"
+            className="w-full px-3 py-2 text-left text-sm text-primary-400 hover:bg-primary-400/10 hover:text-amber-300 flex items-center gap-2 cursor-pointer"
           >
             <Link className="w-4 h-4" />
             Open Original Link
@@ -132,10 +133,29 @@ export const LibraryContextMenu = ({
           }
           setContextMenu(null);
         }}
-        className="w-full px-3 py-2 text-left text-sm text-purple-400 hover:bg-purple-600/10 flex items-center gap-2 cursor-pointer"
+        className="w-full px-3 py-2 text-left text-sm text-primary-400 hover:bg-primary-400/10 flex items-center gap-2 cursor-pointer"
       >
-        <Sparkles className="w-4 h-4 text-purple-400" />
+        <Sparkles className="w-4 h-4 text-primary-400" />
         Analyze Speech & Music
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          const targetPath =
+            contextMenu.item?.result_files?.[0] ||
+            contextMenu.item?.source_file ||
+            contextMenu.item?.file_path;
+          if (targetPath) {
+            onSendToStudio?.(targetPath);
+          } else {
+            toast.error("File path not found");
+          }
+          setContextMenu(null);
+        }}
+        className="w-full px-3 py-2 text-left text-sm text-amber-300 hover:bg-amber-400/10 flex items-center gap-2 cursor-pointer"
+      >
+        <Sliders className="w-4 h-4 text-amber-300" />
+        Send to Audio Studio
       </button>
       {contextMenu.item?.sha512 && (
         <button
@@ -145,7 +165,7 @@ export const LibraryContextMenu = ({
             toast.success("SHA-512 hash copied to clipboard!");
             setContextMenu(null);
           }}
-          className="w-full px-3 py-2 text-left text-sm text-cyan-400 hover:bg-cyan-500/10 flex items-center gap-2 cursor-pointer"
+          className="w-full px-3 py-2 text-left text-sm text-amber-300 hover:bg-amber-400/10 flex items-center gap-2 cursor-pointer"
           title={contextMenu.item.sha512}
         >
           <Copy className="w-4 h-4" />

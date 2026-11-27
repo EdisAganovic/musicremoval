@@ -18,7 +18,11 @@ if a background thread inserts/removes a key mid-iteration. Do not assume these
 locks make cross-thread mutation of `tasks`/`download_queue`/etc. fully atomic.
 """
 import asyncio
+import threading
 from typing import Dict, List
+
+# Thread-safe reentrant lock shared between worker threads and async handlers
+state_lock = threading.RLock()
 
 # Shared state
 tasks: Dict[str, dict] = {}  # task_id -> task data

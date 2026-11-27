@@ -218,14 +218,12 @@ async def get_library(force: bool = False):
         # 3. Sort by created_at timestamp (newest first)
         library.sort(key=lambda x: x.get("created_at", 0), reverse=True)
         
-        # Save library to disk only if changes were made
+        # Save library to SQLite only if changes were made
         if new_items_added > 0:
-            from config import LIBRARY_FILE
             try:
-                library_copy = list(library)
-                with open(LIBRARY_FILE, "w", encoding="utf-8") as f:
-                    json.dump(library_copy, f, indent=4)
-            except (OSError, IOError, TypeError):
+                from services.sqlite_store import get_store
+                get_store().replace_library(list(library))
+            except Exception:
                 pass
 
         # Update in-memory cache
@@ -267,18 +265,13 @@ async def delete_file(payload: dict):
         if f and safe_remove(f):
             deleted.append(f)
 
-    # Remove from library.json
-    if os.path.exists(LIBRARY_FILE):
-        try:
-            with open(LIBRARY_FILE, "r", encoding="utf-8") as f:
-                library = json.load(f)
-
-            library = [item for item in library if item.get("task_id") != task_id]
-
-            with open(LIBRARY_FILE, "w", encoding="utf-8") as f:
-                json.dump(library, f, indent=4)
-        except (json.JSONDecodeError, OSError, IOError) as e:
-            print(f"Error updating library: {e}")
+    # Remove from SQLite library
+    try:
+        from services.sqlite_store import get_store
+        library = [item for item in get_full_library() if item.get("task_id") != task_id]
+        get_store().replace_library(library)
+    except Exception as e:
+        print(f"Error updating library: {e}")
 
     # Remove from tasks
     tasks.pop(task_id, None)
@@ -289,10 +282,9 @@ async def delete_file(payload: dict):
         metadata_cache.pop(key, None)
 
     try:
-        cache_copy = dict(metadata_cache)
-        with open(METADATA_CACHE_FILE, "w", encoding="utf-8") as f:
-            json.dump(cache_copy, f, indent=4)
-    except (OSError, IOError, TypeError):
+        from config import save_metadata_cache
+        save_metadata_cache()
+    except Exception:
         pass
 
     invalidate_library_cache()
@@ -378,12 +370,10 @@ async def move_files(payload: dict):
             print(f"Error moving file {src_file_abs}: {e}")
 
     if library_changed:
-        from config import LIBRARY_FILE
         try:
-            library_copy = list(library)
-            with open(LIBRARY_FILE, "w", encoding="utf-8") as f:
-                json.dump(library_copy, f, indent=4)
-        except (OSError, IOError, TypeError):
+            from services.sqlite_store import get_store
+            get_store().replace_library(list(library))
+        except Exception:
             pass
 
     invalidate_library_cache()
@@ -645,10 +635,9 @@ async def rename_file(payload: dict):
         if not target_item.get("sha512"):
             target_item["sha512"] = compute_file_sha512(new_path)
 
-        # Update library.json
-        if os.path.exists(LIBRARY_FILE):
-             with open(LIBRARY_FILE, "w", encoding="utf-8") as f:
-                json.dump(library, f, indent=4)
+        # Update SQLite library
+        from services.sqlite_store import get_store
+        get_store().replace_library(list(library))
 
         # Keep the in-memory tasks dict in sync so any task referencing the
         # old task_id/path (e.g. still-open UI state) doesn't go stale.

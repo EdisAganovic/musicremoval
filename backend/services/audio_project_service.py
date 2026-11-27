@@ -48,10 +48,49 @@ def save_project_json(project_id: str, data: dict):
             os.remove(tmp_path)
 
 
+def _peaks_cache_path(file_path: str) -> str | None:
+    """Return a per-project peaks_cache.json path when file_path is inside a project dir."""
+    abs_path = os.path.abspath(file_path)
+    projects_root = os.path.abspath("projects")
+    try:
+        rel = os.path.relpath(abs_path, projects_root)
+    except ValueError:
+        return None
+    if rel.startswith("..") or os.path.isabs(rel):
+        return None
+    parts = rel.split(os.sep)
+    if not parts or not parts[0]:
+        return None
+    return os.path.join(projects_root, parts[0], "peaks_cache.json")
+
+
 def compute_audio_peaks(file_path: str, num_points: int = 1200) -> dict:
-    """Computes downsampled min/max peaks for instant 0ms waveform rendering in the frontend."""
+    """Computes (and caches per project) downsampled min/max peaks for instant waveform rendering."""
     if not file_path or not os.path.exists(file_path):
         return {"min": [], "max": []}
+
+    abs_path = os.path.abspath(file_path)
+    cache_file = _peaks_cache_path(abs_path)
+    cache_key = None
+    cache_data = {}
+    try:
+        st = os.stat(abs_path)
+        cache_key = f"{abs_path}:{st.st_mtime}:{st.st_size}:{num_points}"
+    except OSError:
+        cache_key = None
+
+    if cache_file and cache_key and os.path.exists(cache_file):
+        try:
+            with open(cache_file, "r", encoding="utf-8") as f:
+                loaded = json.load(f)
+            if isinstance(loaded, dict):
+                cache_data = loaded
+                cached = cache_data.get(cache_key)
+                if isinstance(cached, dict) and cached.get("min") and cached.get("max"):
+                    return cached
+        except (json.JSONDecodeError, OSError):
+            cache_data = {}
+
     try:
         data, _sr = sf.read(file_path, always_2d=True)
         mono = np.mean(data, axis=1)
@@ -62,19 +101,35 @@ def compute_audio_peaks(file_path: str, num_points: int = 1200) -> dict:
         block_size = max(1, total_samples // num_points)
         usable = (total_samples // block_size) * block_size
         if usable == 0:
-            return {
+            result = {
                 "min": [round(float(np.min(mono)), 3)],
                 "max": [round(float(np.max(mono)), 3)],
             }
+        else:
+            reshaped = mono[:usable].reshape(-1, block_size)
+            mins = np.min(reshaped, axis=1)
+            maxs = np.max(reshaped, axis=1)
 
-        reshaped = mono[:usable].reshape(-1, block_size)
-        mins = np.min(reshaped, axis=1)
-        maxs = np.max(reshaped, axis=1)
+            result = {
+                "min": [round(float(v), 3) for v in mins[:num_points].tolist()],
+                "max": [round(float(v), 3) for v in maxs[:num_points].tolist()],
+            }
 
-        return {
-            "min": [round(float(v), 3) for v in mins[:num_points].tolist()],
-            "max": [round(float(v), 3) for v in maxs[:num_points].tolist()],
-        }
+        if cache_file and cache_key:
+            try:
+                prefix = f"{abs_path}:"
+                for stale in [k for k in cache_data if k.startswith(prefix) and k != cache_key]:
+                    cache_data.pop(stale, None)
+                cache_data[cache_key] = result
+                os.makedirs(os.path.dirname(cache_file), exist_ok=True)
+                tmp = cache_file + f".tmp_{uuid.uuid4().hex[:6]}"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(cache_data, f)
+                os.replace(tmp, cache_file)
+            except OSError:
+                pass
+
+        return result
     except Exception as e:
         print(f"Error computing peaks for {file_path}: {e}")
         return {"min": [], "max": []}

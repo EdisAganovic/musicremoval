@@ -4,26 +4,46 @@
 
 @layer base {
   body {
-    @apply bg-dark-900 text-gray-200 antialiased font-sans;
-    background-image: radial-gradient(at 0% 0%, hsla(253,16%,7%,1) 0, transparent 50%), 
-                      radial-gradient(at 50% 0%, hsla(225,39%,30%,0.2) 0, transparent 50%), 
-                      radial-gradient(at 100% 0%, hsla(339,49%,30%,0.1) 0, transparent 50%);
-    background-color: #0b1120;
+    @apply bg-dark-950 text-gray-200 antialiased font-sans;
+    background-color: #090a0c;
     min-height: 100vh;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: "Space Grotesk", "Plus Jakarta Sans", system-ui, sans-serif;
+    @apply tracking-tight;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #090a0c;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #252830;
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #383c47;
   }
 }
 
 @layer utilities {
   .glass {
-    @apply bg-white/5 backdrop-blur-lg border border-white/10 shadow-xl;
+    @apply bg-dark-900/90 backdrop-blur-md border border-white/[0.08] shadow-xl;
   }
   .glass-card {
-    @apply bg-dark-800/80 backdrop-filter backdrop-blur-md border border-dark-700/50 rounded-2xl shadow-2xl;
+    @apply bg-dark-900/95 border border-white/[0.08] rounded-xl shadow-xl;
   }
   .glow {
-    box-shadow: 0 0 20px rgba(59, 130, 246, 0.5);
+    box-shadow: 0 0 18px rgba(244, 191, 86, 0.25);
   }
   .text-gradient {
-    @apply bg-clip-text text-transparent bg-gradient-to-r from-primary-400 to-accent-400;
+    @apply bg-clip-text text-transparent bg-gradient-to-r from-primary-400 to-amber-200;
+  }
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
   }
 }

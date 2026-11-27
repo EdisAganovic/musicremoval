@@ -33,9 +33,9 @@ export const LibraryFolderSidebar = ({
           animate={{ width: 280, opacity: 1 }}
           exit={{ width: 0, opacity: 0 }}
           transition={{ duration: 0.2 }}
-          className="overflow-hidden flex-shrink-0"
+          className="sticky top-0 self-start flex-shrink-0 z-10"
         >
-          <div className="bg-dark-900/80 backdrop-blur-xl border border-white/10 rounded-2xl p-3 space-y-3 shadow-xl">
+          <div className="bg-dark-900/90 backdrop-blur-xl border border-white/10 rounded-xl p-3 space-y-3 shadow-xl max-h-[calc(100vh-8.5rem)] overflow-y-auto overflow-x-hidden">
             {/* Sidebar Header */}
             <div className="flex items-center justify-between px-2 pb-2 border-b border-white/5">
               <div className="flex items-center space-x-2">
@@ -84,7 +84,7 @@ export const LibraryFolderSidebar = ({
                 }`}
               >
                 <div className="flex items-center space-x-2">
-                  <Layers className="w-4 h-4 text-blue-400" />
+                  <Layers className="w-4 h-4 text-primary-400" />
                   <span>All Files</span>
                 </div>
                 <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-dark-800 text-gray-400 border border-white/5">

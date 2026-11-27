@@ -187,15 +187,15 @@ export const ModelSettingsPanel = ({
         <motion.div
           initial={{ opacity: 0, y: -8 }}
           animate={{ opacity: 1, y: 0 }}
-          className="bg-gradient-to-r from-blue-950/40 via-dark-900 to-blue-950/40 p-4 rounded-xl border border-blue-500/30 shadow-lg mb-6 max-w-2xl mx-auto"
+          className="bg-dark-900 p-4 rounded-xl border border-primary-400/25 shadow-lg mb-6 max-w-2xl mx-auto"
         >
           <div className="flex flex-col space-y-2">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-blue-300 uppercase tracking-wider flex items-center gap-1.5">
+              <label className="text-xs font-bold text-primary-400 uppercase tracking-wider flex items-center gap-1.5">
                 <Zap className="w-3.5 h-3.5" />
                 <span>Demucs Multi-GPU Parallel Jobs</span>
               </label>
-              <span className="text-[10px] font-semibold text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded-full border border-blue-500/20">
+              <span className="text-[10px] font-semibold text-primary-400 bg-primary-400/10 px-2 py-0.5 rounded-full border border-primary-400/20">
                 Multi-GPU CUDA Dispatch
               </span>
             </div>
@@ -212,7 +212,7 @@ export const ModelSettingsPanel = ({
                     key={`demucs-jobs-${j}`}
                     type="button"
                     onClick={() => setDemucsJobs(j)}
-                    className={`px-2.5 py-1 rounded text-xs font-bold transition-colors ${demucsJobs === j ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/30' : 'text-gray-400 hover:text-white'}`}
+                    className={`px-2.5 py-1 rounded text-xs font-bold transition-colors ${demucsJobs === j ? 'bg-primary-500 text-dark-950 shadow-sm' : 'text-gray-400 hover:text-white'}`}
                   >
                     {j} {j === 1 ? 'Job' : 'Jobs'}
                   </button>

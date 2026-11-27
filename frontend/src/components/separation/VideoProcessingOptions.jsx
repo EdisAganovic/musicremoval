@@ -49,7 +49,7 @@ export const VideoProcessingOptions = ({
         <label className="flex items-center space-x-3 cursor-pointer group">
           <div
             className={`relative w-11 h-6 rounded-full transition-all duration-300 flex-shrink-0 ${
-              removeSilence ? "bg-cyan-600" : "bg-dark-700"
+              removeSilence ? "bg-primary-500" : "bg-dark-700"
             }`}
           >
             <input
@@ -66,7 +66,7 @@ export const VideoProcessingOptions = ({
           </div>
           <div className="flex flex-col">
             <span className="text-sm font-bold text-gray-200 group-hover:text-white transition-colors flex items-center gap-2">
-              <Scissors className="w-4 h-4 text-cyan-400" />
+              <Scissors className="w-4 h-4 text-primary-400" />
               Remove Silence (1s Padding)
             </span>
             <span className="text-[10px] text-gray-500">
@@ -115,7 +115,7 @@ export const VideoProcessingOptions = ({
           <div className="flex items-center justify-between pt-0.5">
             <div className="flex flex-col">
               <span className="text-sm font-bold text-gray-200 flex items-center gap-2">
-                <Monitor className="w-4 h-4 text-blue-400" />
+                <Monitor className="w-4 h-4 text-primary-400" />
                 Resolution
               </span>
               <span className="text-[10px] text-gray-500">
@@ -135,7 +135,7 @@ export const VideoProcessingOptions = ({
                   onClick={() => setResolution(r.value)}
                   className={`px-2 py-0.5 rounded-md transition-all text-xs font-semibold cursor-pointer ${
                     resolution === r.value
-                      ? "bg-blue-600 text-white shadow-sm shadow-blue-500/30"
+                      ? "bg-primary-500 text-dark-950 shadow-sm"
                       : "text-gray-400 hover:text-white"
                   }`}
                 >

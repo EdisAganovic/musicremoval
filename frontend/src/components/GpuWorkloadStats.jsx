@@ -115,7 +115,7 @@ export default function GpuWorkloadStats() {
 
                       <div className="flex items-center gap-1.5">
                         {part.chunk_step && part.chunk_step !== 'Queued' && (
-                          <span className="text-[11px] font-mono text-cyan-300 truncate max-w-[140px]">
+                          <span className="text-[11px] font-mono text-primary-400 truncate max-w-[140px]">
                             {part.chunk_step}
                           </span>
                         )}

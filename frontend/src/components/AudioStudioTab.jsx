@@ -21,7 +21,7 @@ import { MinimapScrollbar } from "./audiostudio/components/MinimapScrollbar";
 import { StudioToolbar } from "./audiostudio/components/StudioToolbar";
 import { StudioModals } from "./audiostudio/modals/StudioModals";
 
-function AudioStudioTab({ isActive = true }) {
+function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitialFile }) {
   // -------------------------------------------------------------
   // STATE MANAGEMENT
   // -------------------------------------------------------------
@@ -78,33 +78,11 @@ function AudioStudioTab({ isActive = true }) {
   const [fitFiveTracks, setFitFiveTracks] = useState(true);
   const [fitTrackHeight, setFitTrackHeight] = useState(68);
   const [minimizedTracks, setMinimizedTracks] = useState({});
-  const [focusMode, setFocusMode] = useState(true);
-  useEffect(() => {
-    if (isActive && fitFiveTracks) setFocusMode(true);
-  }, [isActive, fitFiveTracks]);
 
   useEffect(() => {
     setTrackSearch("");
     setModelFilter("all");
   }, [activeProject?.id]);
-
-  useEffect(() => {
-    if (!focusMode) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const exitFocus = (event) => {
-      if (event.key === "Escape") setFocusMode(false);
-    };
-    window.addEventListener("keydown", exitFocus);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", exitFocus);
-    };
-  }, [focusMode]);
-
-  useEffect(() => {
-    if (!isActive) setFocusMode(false);
-  }, [isActive]);
 
   // Inline Track Editing
   const [editingTrackId, setEditingTrackId] = useState(null);
@@ -293,6 +271,40 @@ function AudioStudioTab({ isActive = true }) {
     }
   }, [activeProject, handleSelectProject]);
 
+  const handedOffPathRef = useRef(null);
+  useEffect(() => {
+    if (!isActive || !initialFilePath || handedOffPathRef.current === initialFilePath) return;
+    handedOffPathRef.current = initialFilePath;
+
+    const openFromHandoff = async () => {
+      setLoading(true);
+      try {
+        const baseName = initialFilePath.split(/[/\\]/).pop() || "Studio Project";
+        const projectName = baseName.replace(/\.[^.]+$/, "");
+        const formData = new FormData();
+        formData.append("project_name", projectName);
+        formData.append("library_path", initialFilePath);
+        const res = await axios.post(`${BACKEND_URL}/api/project/create`, formData, {
+          headers: { "Content-Type": "multipart/form-data" },
+        });
+        const created = res.data?.project;
+        if (created?.id) {
+          setProjects((prev) => [created, ...prev.filter((p) => p.id !== created.id)]);
+          await handleSelectProject(created.id);
+          showNotification(`🎚️ Opened in Audio Studio: ${projectName}`);
+        }
+      } catch (_err) {
+        showNotification("❌ Failed to open file in Audio Studio");
+      } finally {
+        setLoading(false);
+        handedOffPathRef.current = null;
+        onClearInitialFile?.();
+      }
+    };
+
+    openFromHandoff();
+  }, [isActive, initialFilePath, handleSelectProject, onClearInitialFile, showNotification]);
+
   const fetchLibrary = useCallback(async () => {
     try {
       const res = await axios.get(`${BACKEND_URL}/api/library`);
@@ -420,13 +432,19 @@ function AudioStudioTab({ isActive = true }) {
     syncWebAudioGains(updated);
   }, [activeProject, updateProjectTracks, syncWebAudioGains]);
 
-  const handleNormalizeTrack = useCallback(async (trackId) => {
+  const handleNormalizeTrack = useCallback(async (trackId, mode = "peak") => {
     if (!activeProject) return;
     try {
       pausePlayback();
-      showNotification("🎛️ Normalizing audio peaks to -0.5 dBFS...");
+      showNotification(
+        mode === "lufs"
+          ? "🎚️ Normalizing integrated loudness to -14 LUFS..."
+          : "🎛️ Normalizing audio peaks to -0.5 dBFS..."
+      );
       // Normalize → persisted project track → refreshed peaks and audio → mixer.
-      const res = await axios.post(`${BACKEND_URL}/api/project/${activeProject.id}/track/${trackId}/normalize`);
+      const res = await axios.post(
+        `${BACKEND_URL}/api/project/${activeProject.id}/track/${trackId}/normalize?mode=${mode}&target_lufs=-14`
+      );
       const normalized = res.data.project?.tracks?.find(t => t.id === trackId);
       if (!normalized?.audio_url) throw new Error("Normalized track missing from response");
       if (activeProjectStateRef.current?.id !== activeProject.id) return;
@@ -437,7 +455,7 @@ function AudioStudioTab({ isActive = true }) {
       if (currentProject?.id !== activeProject.id) return;
       const updated = currentProject.tracks.map(t => t.id === trackId ? { ...t, peaks: refreshed.peaks, audio_url: refreshed.audio_url } : t);
       updateProjectTracks(updated);
-      showNotification("✅ Track volume normalized");
+      showNotification(mode === "lufs" ? "✅ Track normalized to -14 LUFS" : "✅ Track volume normalized");
     } catch (_err) {
       showNotification("❌ Failed to normalize track");
     }
@@ -661,7 +679,7 @@ function AudioStudioTab({ isActive = true }) {
   );
 
   return (
-    <div className={`studio-workspace ${compactTracks ? "studio-compact" : ""} ${fitFiveTracks ? "studio-fit-five" : ""} ${focusMode ? "studio-focus" : ""} flex flex-col text-gray-100 overflow-hidden font-sans`} style={{ "--studio-mixer-width": `${layout.mixerWidth}px`, "--studio-track-height": `${layout.trackHeight}px`, "--studio-fit-track-height": `${fitTrackHeight}px`, "--studio-workspace-height": `${layout.workspaceHeight}px`, "--studio-min-track-height": layout.mixerWidth < 280 ? "168px" : compactTracks ? "128px" : "144px" }}>
+    <div className={`studio-workspace ${compactTracks ? "studio-compact" : ""} ${fitFiveTracks ? "studio-fit-five" : ""} flex flex-col text-gray-100 overflow-hidden font-sans`} style={{ "--studio-mixer-width": `${layout.mixerWidth}px`, "--studio-track-height": `${layout.trackHeight}px`, "--studio-fit-track-height": `${fitTrackHeight}px`, "--studio-workspace-height": `${layout.workspaceHeight}px`, "--studio-min-track-height": layout.mixerWidth < 280 ? "168px" : compactTracks ? "128px" : "144px" }}>
       {/* Notifications Banner */}
       {notificationMsg && (
         <div className="absolute top-12 left-1/2 -translate-x-1/2 z-50 bg-[#0c162d]/95 border border-blue-500/80 text-blue-200 px-4 py-2 rounded-xl text-xs font-semibold shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-150">
@@ -728,8 +746,6 @@ function AudioStudioTab({ isActive = true }) {
         setFitFiveTracks={setFitFiveTracks}
         compactTracks={compactTracks}
         setCompactTracks={setCompactTracks}
-        focusMode={focusMode}
-        setFocusMode={setFocusMode}
         layout={layout}
         updateLayout={updateLayout}
         resetLayout={resetLayout}

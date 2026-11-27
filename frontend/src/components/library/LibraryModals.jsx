@@ -219,7 +219,7 @@ export const RenameModal = ({
               type="button"
               onClick={executeRename}
               disabled={!renameConfirm.newName || !renameConfirm.newName.trim()}
-              className="flex-1 px-4 py-3 bg-gradient-to-r from-primary-600 to-indigo-600 hover:from-primary-500 hover:to-indigo-500 text-white rounded-xl font-bold transition-all shadow-lg shadow-primary-600/30 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              className="flex-1 px-4 py-3 bg-primary-400 hover:bg-amber-300 text-dark-950 rounded-xl font-bold transition-all shadow-lg shadow-primary-500/20 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               Rename
             </button>

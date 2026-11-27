@@ -1,6 +1,6 @@
 import React from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { CheckCircle, Video, Play, AudioLines, ExternalLink, FolderOpen } from "lucide-react";
+import { CheckCircle, Video, Play, AudioLines, ExternalLink, FolderOpen, Sliders } from "lucide-react";
 import axios from "axios";
 import toast from "react-hot-toast";
 
@@ -15,6 +15,7 @@ export const SeparationResultsView = ({
   resultFiles,
   handlePlayVocalsInBrowser,
   handlePlayInstrumentalInBrowser,
+  onSendToStudio,
 }) => {
   return (
     <AnimatePresence>
@@ -106,11 +107,24 @@ export const SeparationResultsView = ({
                 <button
                   type="button"
                   onClick={handlePlayInstrumentalInBrowser}
-                  className="px-6 py-3 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white rounded-xl text-sm sm:text-base font-bold transition-all shadow-xl shadow-purple-500/25 active:scale-95 flex items-center space-x-2.5 group cursor-pointer"
+                  className="px-6 py-3 bg-primary-400 hover:bg-amber-300 text-dark-950 rounded-xl text-sm sm:text-base font-bold transition-all shadow-xl shadow-primary-500/20 active:scale-95 flex items-center space-x-2.5 group cursor-pointer"
                   title="Play instrumental/karaoke track in browser"
                 >
                   <AudioLines className="w-5 h-5 group-hover:scale-110 transition-transform" />
                   <span>Play Instrumental</span>
+                </button>
+              )}
+
+              {/* Send to Audio Studio */}
+              {onSendToStudio && resultFiles?.[0] && (
+                <button
+                  type="button"
+                  onClick={() => onSendToStudio(resultFiles[0])}
+                  className="px-5 py-3 bg-primary-400/15 hover:bg-primary-400/25 text-primary-400 rounded-xl text-sm font-bold transition-all border border-primary-400/30 active:scale-95 flex items-center space-x-2 cursor-pointer"
+                  title="Open result in Audio Studio DAW"
+                >
+                  <Sliders className="w-4 h-4" />
+                  <span>Send to Studio</span>
                 </button>
               )}
 

@@ -24,7 +24,7 @@ const StatusBadge = ({ status }) => {
         return <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-400"><AlertTriangle className="w-3 h-3 mr-1" />WARN</span>;
     }
     if (status === 'running') {
-        return <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-blue-500/20 text-blue-400"><Loader2 className="w-3 h-3 mr-1 animate-spin" />RUNNING</span>;
+        return <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-primary-400/15 text-primary-400"><Loader2 className="w-3 h-3 mr-1 animate-spin" />RUNNING</span>;
     }
     if (status === 'timeout') {
         return <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-orange-500/20 text-orange-400"><AlertTriangle className="w-3 h-3 mr-1" />TIMEOUT</span>;
@@ -564,7 +564,7 @@ const DiagnosticsPanel = ({ onClose }) => {
                                         {testResult.elapsed_seconds && (
                                             <p className="text-xs text-gray-400">
                                                 Processing time: <span className="text-white font-mono">{testResult.elapsed_seconds}s</span>
-                                                {testResult.device && <> on <span className="text-blue-400">{testResult.device}</span></>}
+                                                {testResult.device && <> on <span className="text-primary-400">{testResult.device}</span></>}
                                             </p>
                                         )}
 
@@ -652,7 +652,7 @@ const DiagnosticsPanel = ({ onClose }) => {
                                     <div className="space-y-2">
                                         <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Step 1: Uninstall CPU version</p>
                                         <div className="bg-black/40 rounded-lg p-3 border border-white/5 relative group">
-                                            <code className="text-xs text-blue-400 font-mono block break-all">
+                                            <code className="text-xs text-primary-400 font-mono block break-all">
                                                 uv pip uninstall torch torchvision torchaudio
                                             </code>
                                             <button

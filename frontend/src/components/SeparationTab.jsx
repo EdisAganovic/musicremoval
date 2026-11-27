@@ -89,7 +89,7 @@ import { SeparationV2View } from "./separation/SeparationV2View";
 import { FileMetadataCard } from "./separation/FileMetadataCard";
 import { SeparationActionButtons } from "./separation/SeparationActionButtons";
 
-const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileCleared, onClearInitialFile, externalBatchId, initialBatchId, onExternalBatchConsumed, onClearBatchId }) => {
+const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileCleared, onClearInitialFile, externalBatchId, initialBatchId, onExternalBatchConsumed, onClearBatchId, onSendToStudio }) => {
   const { connected: wsConnected, tasks: wsTasks } = useLiveEvents();
   const activeLibraryFile = libraryFile || initialFilePath;
   const activeBatchId = externalBatchId || initialBatchId;
@@ -949,6 +949,7 @@ const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileC
         resultFiles={resultFiles}
         handlePlayVocalsInBrowser={handlePlayVocalsInBrowser}
         handlePlayInstrumentalInBrowser={handlePlayInstrumentalInBrowser}
+        onSendToStudio={onSendToStudio}
       />
     </div>
   );

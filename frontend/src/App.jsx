@@ -38,9 +38,11 @@ import { NotificationProvider } from './contexts/NotificationContext';
 import { AudioPlayerProvider } from './contexts/AudioPlayerContext';
 import { LiveEventsProvider, useLiveEvents } from './contexts/LiveEventsContext';
 import AudioPlayer from './components/AudioPlayer';
+import GlobalJobTray from './components/GlobalJobTray';
+import CommandPalette from './components/CommandPalette';
 import { APP_VERSION, APP_NAME, BACKEND_URL } from './config';
 import { motion, AnimatePresence } from 'framer-motion';
-import { AudioLines, Download, Music, Library, Terminal, X, Trash2, Cpu, Info, AlertCircle, Activity, Sliders, Sparkles, Zap, Gauge, Loader2 } from 'lucide-react';
+import { AudioLines, Download, Music, Library, Terminal, X, Trash2, Cpu, Info, AlertCircle, Activity, Sliders, Sparkles, Zap, Gauge, Loader2, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react';
 import axios from 'axios';
 import toast, { Toaster } from 'react-hot-toast';
 import { ROFORMER_MODELS } from './components/separation/separationConstants';
@@ -49,19 +51,79 @@ import { deviceKey, rebalanceSplit, toIntegerSplit } from './components/gpuSplit
 // Keep the editor and its styles out of the startup bundle.
 const AudioStudioTab = lazy(() => import('./components/AudioStudioTab'));
 
+const VALID_TABS = ['separation', 'analyzer', 'studio', 'downloader', 'library'];
+
+const WORKSPACE_META = {
+  separation: { label: 'Separation', title: 'Vocal & Stem Separation', subtitle: 'Demucs, Roformer, TIGER-DnR & Spleeter', icon: AudioLines, accent: 'text-primary-400' },
+  analyzer: { label: 'Music Analyzer', title: 'Music & Compliance Analyzer', subtitle: 'Chunked audio detection, SRT cues & auto-censor', icon: Sparkles, accent: 'text-amber-300' },
+  studio: { label: 'Audio Studio', title: 'Audio Studio DAW', subtitle: 'Multi-track timeline, stem mixing & export', icon: Sliders, accent: 'text-primary-400' },
+  downloader: { label: 'Downloader', title: 'Media Downloader', subtitle: 'yt-dlp format extraction & download queue', icon: Download, accent: 'text-amber-200' },
+  library: { label: 'Library', title: 'Media Library', subtitle: 'Browse, preview, organize & re-process files', icon: Library, accent: 'text-primary-400' },
+};
+
+const getTabFromHash = () => {
+  if (typeof window === 'undefined') return 'separation';
+  const raw = window.location.hash.replace(/^#\/?/, '').toLowerCase();
+  return VALID_TABS.includes(raw) ? raw : 'separation';
+};
+
 function AppContent() {
-  const { connected: wsConnected, consoleLogs: wsConsoleLogs } = useLiveEvents();
-  const [activeTab, setActiveTab] = useState('separation');
+  const { connected: wsConnected, consoleLogs: wsConsoleLogs, tasks: wsTasks } = useLiveEvents();
+  const [activeTab, setActiveTab] = useState(getTabFromHash);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('appSidebarCollapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [hasOpenedStudio, setHasOpenedStudio] = useState(false);
 
   useEffect(() => {
     if (activeTab === 'studio') setHasOpenedStudio(true);
+    if (typeof window !== 'undefined') {
+      const targetHash = `#/${activeTab}`;
+      if (window.location.hash !== targetHash) {
+        window.location.hash = targetHash;
+      }
+    }
   }, [activeTab]);
+
+  useEffect(() => {
+    const onHashChange = () => setActiveTab(getTabFromHash());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  const toggleSidebar = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('appSidebarCollapsed', String(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
   const [libraryFileToSeparate, setLibraryFileToSeparate] = useState(null);
   const [libraryFileToAnalyze, setLibraryFileToAnalyze] = useState(null);
+  const [studioFileToOpen, setStudioFileToOpen] = useState(null);
   const [bulkSeparateBatchId, setBulkSeparateBatchId] = useState(null);
   const [showConsole, setShowConsole] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showPalette, setShowPalette] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowPalette((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
   const [consoleLogs, setConsoleLogs] = useState([]);
   const [systemInfo, setSystemInfo] = useState(null);
   const [analyzingProgress, setAnalyzingProgress] = useState({ current: 0, total: 0 });
@@ -291,119 +353,250 @@ function AppContent() {
     }
   });
 
-  return (
-    <div className="min-h-screen text-gray-200 font-sans p-2 md:p-4 selection:bg-primary-500/30">
-      <div className={`${activeTab === 'studio' ? 'max-w-[98vw] 2xl:max-w-[1900px]' : activeTab === 'library' ? 'max-w-7xl' : 'max-w-5xl'} mx-auto space-y-4 transition-all duration-300`}>
+  const activeWorkspace = WORKSPACE_META[activeTab] || WORKSPACE_META.separation;
+  const activeTaskCount = useMemo(
+    () =>
+      Object.values(wsTasks || {}).filter((t) =>
+        ['processing', 'pending', 'uploading', 'queued'].includes(t?.status)
+      ).length,
+    [wsTasks]
+  );
 
-        {/* Header - Compact */}
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          className="flex items-center justify-between"
+  return (
+    <div className="h-screen w-screen overflow-hidden flex flex-col bg-dark-950 text-gray-200 font-sans selection:bg-primary-500/30">
+      <div className="flex-1 min-h-0 flex">
+        {/* Left Navigation Rail (Desktop) */}
+        <aside
+          className={`hidden md:flex flex-col shrink-0 border-r border-white/10 bg-dark-900/80 backdrop-blur-xl transition-all duration-200 ${
+            sidebarCollapsed ? 'w-[72px]' : 'w-60'
+          }`}
         >
-          <div className="flex items-center space-x-3">
-            <div className="relative group">
-              <div className="absolute -inset-1 bg-gradient-to-r from-primary-600 to-accent-500 rounded-full blur opacity-25 group-hover:opacity-75 transition duration-1000 group-hover:duration-200"></div>
-              <div className="relative p-2 bg-dark-800 rounded-full ring-1 ring-white/10 shadow-2xl">
-                <AudioLines className="w-5 h-5 text-emerald-400 group-hover:text-white transition-colors" />
+          {/* Brand Header */}
+          <div className={`h-14 shrink-0 flex items-center border-b border-white/10 px-3 ${sidebarCollapsed ? 'justify-center' : 'justify-between'}`}>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="relative p-2 bg-dark-800 rounded-xl ring-1 ring-white/10 shadow-lg shrink-0">
+                <AudioLines className="w-5 h-5 text-primary-400" />
               </div>
+              {!sidebarCollapsed && (
+                <div className="min-w-0">
+                  <h1 className="text-sm font-bold tracking-tight text-white truncate">
+                    <span className="bg-clip-text text-transparent bg-gradient-to-r from-amber-200 to-primary-400">
+                      Audio Splitter
+                    </span>{' '}
+                    <span className="text-gray-400 font-light">Pro</span>
+                  </h1>
+                  <p className="text-[10px] text-gray-500 font-mono tabular-nums">v{APP_VERSION}</p>
+                </div>
+              )}
             </div>
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight text-white">
-                <span className="bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-emerald-400">
-                  Audio Splitter
-                </span>{' '}
-                <span className="text-gray-500 font-light">Pro</span>
-              </h1>
-              <p className="text-xs text-gray-500 font-medium">v{APP_VERSION}</p>
-            </div>
+            {!sidebarCollapsed && (
+              <button
+                onClick={toggleSidebar}
+                className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-white/5 transition-colors"
+                title="Collapse sidebar"
+                aria-label="Collapse sidebar"
+              >
+                <PanelLeftClose className="w-4 h-4" />
+              </button>
+            )}
           </div>
 
-          {/* Header Actions */}
-          <div className="flex items-center space-x-2">
-            {/* Batch settings and benchmark */}
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
+          {/* Workspace Nav Items */}
+          <nav className="flex-1 overflow-y-auto p-2.5 space-y-1">
+            {VALID_TABS.map((tab) => {
+              const meta = WORKSPACE_META[tab];
+              const Icon = meta.icon;
+              const isActive = activeTab === tab;
+              return (
+                <button
+                  key={tab}
+                  onClick={() => setActiveTab(tab)}
+                  title={sidebarCollapsed ? meta.label : undefined}
+                  className={`w-full relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-all ${
+                    sidebarCollapsed ? 'justify-center' : ''
+                  } ${
+                    isActive
+                      ? 'bg-gradient-to-r from-primary-600/25 to-primary-500/10 text-white border border-primary-500/30 shadow-sm'
+                      : 'text-gray-400 hover:text-white hover:bg-white/5 border border-transparent'
+                  }`}
+                >
+                  <Icon className={`w-4 h-4 shrink-0 ${isActive ? meta.accent : ''}`} />
+                  {!sidebarCollapsed && <span className="truncate">{meta.label}</span>}
+                  {tab === 'separation' && activeTaskCount > 0 && (
+                    <span
+                      className={`${
+                        sidebarCollapsed ? 'absolute top-1.5 right-1.5 w-2 h-2 p-0' : 'ml-auto px-1.5 py-0.5 text-[10px]'
+                      } rounded-full bg-emerald-500 text-white font-bold`}
+                    >
+                      {sidebarCollapsed ? '' : activeTaskCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Bottom Utility Actions */}
+          <div className="shrink-0 border-t border-white/10 p-2.5 space-y-1">
+            {sidebarCollapsed && (
+              <button
+                onClick={toggleSidebar}
+                className="w-full flex items-center justify-center p-2.5 rounded-xl text-gray-400 hover:text-white hover:bg-white/5 transition-colors"
+                title="Expand sidebar"
+                aria-label="Expand sidebar"
+              >
+                <PanelLeftOpen className="w-4 h-4" />
+              </button>
+            )}
+            <button
               onClick={() => {
                 fetchGpuConfig();
                 setShowGpuModal(true);
               }}
-              className="relative flex items-center space-x-1.5 px-2.5 py-1.5 bg-dark-800/80 hover:bg-dark-700 text-xs font-bold text-gray-300 hover:text-emerald-400 rounded-lg border border-white/10 hover:border-emerald-500/40 transition-all group shadow-sm"
               title="Batch Settings & Benchmark"
-              aria-label="Batch Settings & Benchmark"
+              className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-semibold text-gray-300 hover:text-emerald-400 hover:bg-white/5 transition-all ${
+                sidebarCollapsed ? 'justify-center' : ''
+              }`}
             >
-              <span className="sm:hidden">Batch Settings</span>
-              <span className="hidden sm:inline">Batch Settings & Benchmark</span>
-            </motion.button>
+              <Cpu className="w-4 h-4 shrink-0" />
+              {!sidebarCollapsed && <span className="truncate">Batch & Benchmark</span>}
+            </button>
 
-            {/* System Info Button */}
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
+            <button
               onClick={() => {
                 setShowSettings(true);
                 fetchSystemInfo();
               }}
-              className="relative p-2 bg-dark-800/80 hover:bg-dark-700 rounded-lg border border-white/10 transition-all group"
               title="System Info & Diagnostics"
+              className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-semibold text-gray-300 hover:text-primary-400 hover:bg-white/5 transition-all ${
+                sidebarCollapsed ? 'justify-center' : ''
+              }`}
             >
-              <Sliders className="w-5 h-5 text-gray-400 group-hover:text-blue-400 transition-colors" />
-            </motion.button>
+              <Activity className="w-4 h-4 shrink-0" />
+              {!sidebarCollapsed && <span className="truncate">System & Diagnostics</span>}
+            </button>
 
-            {/* Console Toggle */}
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
+            <button
               onClick={() => {
                 setShowConsole(!showConsole);
                 if (!showConsole) fetchConsoleLogs();
               }}
-              className="relative p-2 bg-dark-800/80 hover:bg-dark-700 rounded-lg border border-white/10 transition-all group"
-              title="View backend console logs"
+              title="Backend Console Logs"
+              className={`w-full relative flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${
+                sidebarCollapsed ? 'justify-center' : ''
+              } ${
+                showConsole
+                  ? 'bg-emerald-500/15 text-emerald-400'
+                  : 'text-gray-300 hover:text-white hover:bg-white/5'
+              }`}
             >
-              <Terminal className={`w-5 h-5 transition-colors ${showConsole ? 'text-emerald-400' : 'text-gray-400 group-hover:text-white'
-                }`} />
-              {consoleLogs.length > 0 && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 bg-emerald-500 rounded-full text-[9px] font-bold text-white flex items-center justify-center">
+              <Terminal className="w-4 h-4 shrink-0" />
+              {!sidebarCollapsed && <span className="truncate">Backend Console</span>}
+              {consoleLogs.length > 0 && !sidebarCollapsed && (
+                <span className="ml-auto px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
                   {consoleLogs.length > 99 ? '99+' : consoleLogs.length}
                 </span>
               )}
-            </motion.button>
-
-            {/* Notification Bell */}
-            <NotificationBell />
+            </button>
           </div>
-        </motion.div>
+        </aside>
 
-        {/* Tab Navigation - Pill Style */}
-        <div className="flex justify-center">
-          <div className="bg-dark-900/50 backdrop-blur-md p-1 rounded-full inline-flex border border-white/5 shadow-xl relative">
-            {['separation', 'analyzer', 'studio', 'downloader', 'library'].map((tab) => (
+        {/* Main Workspace Column */}
+        <div className="flex-1 min-w-0 flex flex-col">
+          {/* Top Command Bar */}
+          <header className="h-14 shrink-0 border-b border-white/10 bg-dark-900/60 backdrop-blur-xl px-4 flex items-center justify-between gap-3 z-20">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="md:hidden p-1.5 bg-dark-800 rounded-lg border border-white/10">
+                <AudioLines className="w-4 h-4 text-emerald-400" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-sm sm:text-base font-bold text-white truncate">
+                  {activeWorkspace.title}
+                </h2>
+                <p className="hidden sm:block text-[11px] text-gray-400 truncate">
+                  {activeWorkspace.subtitle}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
               <button
-                key={tab}
-                onClick={() => setActiveTab(tab)}
-                className={`relative px-5 py-2.5 rounded-full text-sm font-semibold transition-all duration-200 z-10 flex items-center space-x-2 outline-none focus:outline-none ${activeTab === tab ? 'text-white' : 'text-gray-400 hover:text-white'
-                  }`}
+                onClick={() => setShowPalette(true)}
+                className="hidden sm:flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-dark-800/90 hover:bg-dark-700 border border-white/10 text-xs text-gray-400 hover:text-white transition-colors"
+                title="Command Palette (Ctrl+K)"
               >
-                {activeTab === tab && (
-                  <motion.div
-                    layoutId="activeTab"
-                    className="absolute inset-0 bg-gradient-to-r from-primary-600 to-primary-500 rounded-full shadow-lg shadow-primary-500/30"
-                    transition={{ type: "spring", stiffness: 500, damping: 35 }}
-                  />
-                )}
-                <span className="relative z-10 flex items-center space-x-2">
-                  {tab === 'separation' ? <AudioLines className="w-4 h-4" /> : tab === 'analyzer' ? <Sparkles className="w-4 h-4 text-purple-300" /> : tab === 'studio' ? <Sliders className="w-4 h-4 text-amber-300" /> : tab === 'downloader' ? <Download className="w-4 h-4" /> : <Library className="w-4 h-4" />}
-                  <span className="capitalize">{tab === 'analyzer' ? 'Music Analyzer' : tab === 'studio' ? 'Audio Studio' : tab === 'downloader' ? 'Downloader' : tab}</span>
-                </span>
+                <Search className="w-3.5 h-3.5 text-primary-400" />
+                <span>Quick Jump</span>
+                <kbd className="px-1.5 py-0.5 rounded bg-dark-900 border border-white/10 text-[10px] font-mono text-gray-400">
+                  Ctrl K
+                </kbd>
               </button>
-            ))}
-          </div>
-        </div>
+              {gpuConfig?.cuda_available && (
+                <button
+                  onClick={() => {
+                    fetchGpuConfig();
+                    setShowGpuModal(true);
+                  }}
+                  className="hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-dark-800/80 hover:bg-dark-700 border border-white/10 text-[11px] font-mono tabular-nums text-gray-300 hover:text-primary-400 transition-colors"
+                  title="Configure GPU Batch & Benchmark"
+                >
+                  <Cpu className="w-3.5 h-3.5 text-primary-400" />
+                  <span>{gpuConfig.device_count || 1}x GPU</span>
+                </button>
+              )}
+              <GlobalJobTray onNavigateTab={setActiveTab} />
+              <div className="md:hidden flex items-center gap-1">
+                <button
+                  onClick={() => {
+                    fetchGpuConfig();
+                    setShowGpuModal(true);
+                  }}
+                  className="p-2 bg-dark-800/80 hover:bg-dark-700 rounded-lg border border-white/10 text-gray-300"
+                  title="Batch Settings & Benchmark"
+                >
+                  <Cpu className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => {
+                    setShowConsole(!showConsole);
+                    if (!showConsole) fetchConsoleLogs();
+                  }}
+                  className="p-2 bg-dark-800/80 hover:bg-dark-700 rounded-lg border border-white/10 text-gray-300"
+                  title="Backend Console"
+                >
+                  <Terminal className="w-4 h-4" />
+                </button>
+              </div>
+              <NotificationBell />
+            </div>
+          </header>
 
-        {/* Content Area - Simple Fade */}
-        <div className="relative">
+          {/* Mobile Tab Strip (< md) */}
+          <div className="md:hidden shrink-0 border-b border-white/10 bg-dark-900/80 px-2 py-1.5 flex items-center gap-1 overflow-x-auto">
+            {VALID_TABS.map((tab) => {
+              const meta = WORKSPACE_META[tab];
+              const Icon = meta.icon;
+              const isActive = activeTab === tab;
+              return (
+                <button
+                  key={tab}
+                  onClick={() => setActiveTab(tab)}
+                  className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                    isActive
+                      ? 'bg-primary-600 text-white'
+                      : 'text-gray-400 hover:text-white bg-dark-800/50'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{meta.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Scrollable Workspace Canvas */}
+          <main className="flex-1 min-h-0 overflow-y-auto p-3 md:p-5">
+            <div className="w-full max-w-[1800px] mx-auto relative">
           {/* Separation Tab */}
           <motion.div
             key="separation"
@@ -424,6 +617,12 @@ function AppContent() {
                 initialBatchId={bulkSeparateBatchId}
                 onExternalBatchConsumed={() => setBulkSeparateBatchId(null)}
                 onClearBatchId={() => setBulkSeparateBatchId(null)}
+                onSendToStudio={(filePath) => {
+                  if (filePath) {
+                    setStudioFileToOpen(filePath);
+                    setActiveTab('studio');
+                  }
+                }}
               />
             </ErrorBoundary>
           </motion.div>
@@ -443,8 +642,11 @@ function AppContent() {
                 libraryFile={libraryFileToAnalyze}
                 initialFilePath={libraryFileToAnalyze}
                 onFileCleared={() => setLibraryFileToAnalyze(null)}
-                onSendToStudio={(_filePath) => {
-                  setActiveTab('studio');
+                onSendToStudio={(filePath) => {
+                  if (filePath) {
+                    setStudioFileToOpen(filePath);
+                    setActiveTab('studio');
+                  }
                 }}
               />
             </ErrorBoundary>
@@ -467,7 +669,11 @@ function AppContent() {
                 </div>
               }>
                 <ErrorBoundary label="Audio Studio">
-                  <AudioStudioTab isActive={activeTab === 'studio'} />
+                  <AudioStudioTab
+                    isActive={activeTab === 'studio'}
+                    initialFilePath={studioFileToOpen}
+                    onClearInitialFile={() => setStudioFileToOpen(null)}
+                  />
                 </ErrorBoundary>
               </Suspense>
             )}
@@ -514,6 +720,12 @@ function AppContent() {
                   setLibraryFileToAnalyze(filePath);
                   setActiveTab('analyzer');
                 }}
+                onSendToStudio={(filePath) => {
+                  if (filePath) {
+                    setStudioFileToOpen(filePath);
+                    setActiveTab('studio');
+                  }
+                }}
                 onBulkSeparate={(batchId) => {
                   setBulkSeparateBatchId(batchId);
                   setActiveTab('separation');
@@ -521,9 +733,15 @@ function AppContent() {
               />
             </ErrorBoundary>
           </motion.div>
+            </div>
+          </main>
         </div>
+      </div>
 
-        <Toaster position="bottom-right" toastOptions={{
+      {/* Docked Bottom Audio Player */}
+      <AudioPlayer docked />
+
+      <Toaster position="bottom-right" toastOptions={{
           style: {
             background: '#1f2937', /* dark-800 roughly */
             color: '#fff',
@@ -655,7 +873,7 @@ function AppContent() {
                 <div className="px-5 pt-4 space-y-1">
                   <label htmlFor="gpu-model" className="block text-xs font-bold text-gray-300">Model for batch settings & benchmark</label>
                   <select id="gpu-model" value={gpuModel} onChange={event => setGpuModel(event.target.value)} disabled={benchmarking}
-                    className="w-full rounded-xl bg-dark-800 border border-white/10 px-3 py-2 text-sm text-white outline-none focus:border-cyan-400 disabled:opacity-50">
+                    className="w-full rounded-xl bg-dark-800 border border-white/10 px-3 py-2 text-sm text-white outline-none focus:border-primary-400 disabled:opacity-50">
                     {gpuModelOptions.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
                   </select>
                   <p className="text-[11px] text-gray-400">Batch sizes and benchmark results are saved separately for each model.</p>
@@ -766,11 +984,11 @@ function AppContent() {
                   <div className="space-y-4">
                     <h4 className="text-xs font-black uppercase tracking-wider text-gray-400">2. Performance Benchmark & Auto-Tune</h4>
                     {/* Benchmark & Auto-Tune Fastest Settings */}
-                    <div className="rounded-xl border border-cyan-500/30 bg-dark-800/80 p-4 space-y-3">
+                    <div className="rounded-xl border border-primary-400/30 bg-dark-800/80 p-4 space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
                           <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                            <Gauge className="w-4 h-4 text-cyan-400" />
+                            <Gauge className="w-4 h-4 text-primary-400" />
                             Benchmark & Auto-Tune
                           </h4>
                           <p className="text-[11px] text-gray-400">
@@ -782,7 +1000,7 @@ function AppContent() {
                             value={benchmarkDuration}
                             onChange={(e) => setBenchmarkDuration(Number(e.target.value))}
                             disabled={benchmarking}
-                            className="rounded-xl bg-dark-900 border border-white/10 px-2.5 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
+                            className="rounded-xl bg-dark-900 border border-white/10 px-2.5 py-1.5 text-xs text-white outline-none focus:border-primary-400"
                           >
                             <option value={0}>Full File (20+ min)</option>
                             <option value={300}>5 Minutes</option>
@@ -791,7 +1009,7 @@ function AppContent() {
                           <button
                             onClick={runGpuBenchmark}
                             disabled={benchmarking}
-                            className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-cyan-600 to-emerald-600 hover:from-cyan-500 hover:to-emerald-500 text-white text-xs font-bold shadow-lg shadow-cyan-600/20 disabled:opacity-50 transition-all"
+                            className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-primary-400 hover:bg-amber-300 text-dark-950 text-xs font-bold shadow-lg shadow-primary-500/20 disabled:opacity-50 transition-all"
                           >
                             {benchmarking ? (
                               <>
@@ -811,12 +1029,12 @@ function AppContent() {
                       {benchmarking && (
                         <div className="rounded-lg bg-dark-900/90 p-3 border border-white/5 space-y-2">
                           <div className="flex justify-between text-xs text-gray-300">
-                            <span className="font-mono text-cyan-300">{benchmarkStep || "Testing..."}</span>
+                            <span className="font-mono text-primary-400">{benchmarkStep || "Testing..."}</span>
                             <span className="font-bold">{benchmarkProgress}%</span>
                           </div>
                           <div className="h-2 rounded-full bg-dark-950 overflow-hidden">
                             <div
-                              className="h-full bg-gradient-to-r from-cyan-500 to-emerald-400 transition-all duration-300 rounded-full"
+                              className="h-full bg-gradient-to-r from-primary-600 to-primary-400 transition-all duration-300 rounded-full"
                               style={{ width: `${benchmarkProgress}%` }}
                             />
                           </div>
@@ -837,7 +1055,7 @@ function AppContent() {
                                 <span className="font-mono font-bold text-white block">{dev} ({info.gpu_name})</span>
                                 <div className="flex justify-between mt-1 text-[11px] text-gray-400">
                                   <span>Fastest Batch: <strong className="text-emerald-300">{info.best_batch_size}</strong></span>
-                                  <span className="text-cyan-300">{info.best_speed_x}x speed</span>
+                                  <span className="text-primary-400">{info.best_speed_x}x speed</span>
                                 </div>
                               </div>
                             ))}
@@ -862,7 +1080,7 @@ function AppContent() {
                       {!selectedBenchmark && !benchmarking && <p className="text-xs text-gray-400">No benchmark saved for {gpuModelName}. Run a benchmark to measure recommended batch sizes.</p>}
                     </div>
 
-                    <div className="rounded-xl bg-blue-500/10 border border-blue-500/20 p-3.5 text-xs text-blue-300 space-y-2">
+                    <div className="rounded-xl bg-primary-400/10 border border-primary-400/20 p-3.5 text-xs text-amber-200 space-y-2">
                       <p className="font-bold flex items-center gap-1.5 text-sm">
                         💡 Dual-GPU Multi-Stem Pipeline
                       </p>
@@ -911,8 +1129,8 @@ function AppContent() {
                 {/* Header */}
                 <div className="flex items-center justify-between p-6 border-b border-white/10">
                   <div className="flex items-center space-x-3">
-                    <div className="p-2 bg-blue-600/20 rounded-lg">
-                      <Cpu className="w-6 h-6 text-blue-400" />
+                    <div className="p-2 bg-primary-400/15 rounded-lg">
+                      <Cpu className="w-6 h-6 text-primary-400" />
                     </div>
                     <div>
                       <h3 className="text-xl font-bold text-white">System Information</h3>
@@ -997,7 +1215,7 @@ ${Object.entries(systemInfo.packages)
                 <div className="p-6 overflow-y-auto" style={{ maxHeight: '60vh' }}>
                   {!systemInfo ? (
                     <div className="flex items-center justify-center py-12">
-                      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-400"></div>
+                      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-400"></div>
                       <span className="ml-3 text-gray-400">Loading system info...</span>
                     </div>
                   ) : (
@@ -1005,7 +1223,7 @@ ${Object.entries(systemInfo.packages)
                       {/* GPU Section */}
                       <div className="bg-dark-800/50 rounded-xl p-4 border border-white/5">
                         <div className="flex items-center space-x-2 mb-3">
-                          <Cpu className="w-5 h-5 text-blue-400" />
+                          <Cpu className="w-5 h-5 text-primary-400" />
                           <h4 className="text-white font-bold">GPU / CUDA</h4>
                         </div>
                         <div className="grid grid-cols-2 gap-3 text-sm">
@@ -1045,7 +1263,7 @@ ${Object.entries(systemInfo.packages)
                       {/* Memory Section */}
                       <div className="bg-dark-800/50 rounded-xl p-4 border border-white/5">
                         <div className="flex items-center space-x-2 mb-3">
-                          <Cpu className="w-5 h-5 text-purple-400" />
+                          <Cpu className="w-5 h-5 text-amber-300" />
                           <h4 className="text-white font-bold">Memory (RAM)</h4>
                         </div>
                         <div className="grid grid-cols-2 gap-3 text-sm">
@@ -1118,7 +1336,7 @@ ${Object.entries(systemInfo.packages)
                       {/* Library Stats */}
                       <div className="bg-dark-800/50 rounded-xl p-4 border border-white/5">
                         <div className="flex items-center space-x-2 mb-3">
-                          <Library className="w-5 h-5 text-cyan-400" />
+                          <Library className="w-5 h-5 text-primary-400" />
                           <h4 className="text-white font-bold">Library Stats</h4>
                         </div>
                         <div className="grid grid-cols-2 gap-3 text-sm">
@@ -1180,9 +1398,62 @@ ${Object.entries(systemInfo.packages)
           )}
         </AnimatePresence>
 
-        {/* In-Browser Floating Audio Player */}
-        <AudioPlayer />
-      </div>
+        {/* Command Palette (Ctrl+K) */}
+        <CommandPalette
+          open={showPalette}
+          onClose={() => setShowPalette(false)}
+          actions={[
+            ...VALID_TABS.map((tab) => ({
+              id: `tab-${tab}`,
+              label: `Go to ${WORKSPACE_META[tab].label}`,
+              group: 'Workspace',
+              icon: WORKSPACE_META[tab].icon,
+              keywords: `${tab} ${WORKSPACE_META[tab].subtitle}`,
+              run: () => setActiveTab(tab),
+            })),
+            {
+              id: 'open-gpu',
+              label: 'Open Batch Settings & GPU Benchmark',
+              group: 'System',
+              icon: Cpu,
+              keywords: 'gpu cuda batch benchmark split',
+              run: () => {
+                fetchGpuConfig();
+                setShowGpuModal(true);
+              },
+            },
+            {
+              id: 'open-diagnostics',
+              label: 'Open System Info & Diagnostics',
+              group: 'System',
+              icon: Activity,
+              keywords: 'diagnostics ffmpeg torch system',
+              run: () => {
+                setShowSettings(true);
+                fetchSystemInfo();
+              },
+            },
+            {
+              id: 'toggle-console',
+              label: showConsole ? 'Close Backend Console' : 'Open Backend Console',
+              group: 'Tools',
+              icon: Terminal,
+              keywords: 'logs console terminal',
+              run: () => {
+                setShowConsole((v) => !v);
+                if (!showConsole) fetchConsoleLogs();
+              },
+            },
+            {
+              id: 'toggle-sidebar',
+              label: sidebarCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar',
+              group: 'View',
+              icon: sidebarCollapsed ? PanelLeftOpen : PanelLeftClose,
+              keywords: 'sidebar nav rail',
+              run: toggleSidebar,
+            },
+          ]}
+        />
     </div>
   );
 }

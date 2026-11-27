@@ -445,8 +445,14 @@ async def delete_project_track(project_id: str, track_id: str):
 
 
 @router.post("/{project_id}/track/{track_id}/normalize")
-async def normalize_track(project_id: str, track_id: str, target_peak_db: float = -0.5):
-    """Normalizes sample peaks and returns refreshed track waveform data."""
+async def normalize_track(
+    project_id: str,
+    track_id: str,
+    target_peak_db: float = -0.5,
+    mode: str = "peak",
+    target_lufs: float = -14.0,
+):
+    """Normalizes track audio by sample peak (-0.5 dB) or integrated loudness (LUFS)."""
     data = load_project_json(project_id)
     track = next((t for t in data.get("tracks", []) if t["id"] == track_id), None)
     if not track:
@@ -456,9 +462,38 @@ async def normalize_track(project_id: str, track_id: str, target_peak_db: float 
     if not file_path or not os.path.exists(file_path):
         raise HTTPException(status_code=404, detail="Track audio file not found on disk")
 
+    if mode not in ("peak", "lufs"):
+        raise HTTPException(status_code=400, detail="mode must be 'peak' or 'lufs'")
+
     def _do_normalize():
         with audio_asset_lock:
             info = sf.info(file_path)
+            if mode == "lufs":
+                from modules.module_ffmpeg import FFMPEG_EXE, tracked_run
+                orig_audio, _ = sf.read(file_path, dtype='float32')
+                orig_rms = float(np.sqrt(np.mean(np.square(orig_audio)))) if orig_audio.size else 0.0
+                temp_path = Path(file_path).with_name(f".norm_lufs_{uuid.uuid4().hex}{Path(file_path).suffix}")
+                try:
+                    cmd = [
+                        FFMPEG_EXE, "-y", "-loglevel", "error",
+                        "-i", file_path,
+                        "-af", f"loudnorm=I={target_lufs}:TP=-1.0:LRA=11",
+                        "-ar", str(info.samplerate),
+                        str(temp_path),
+                    ]
+                    tracked_run(cmd, check=True)
+                    new_audio, _ = sf.read(str(temp_path), dtype='float32')
+                    new_rms = float(np.sqrt(np.mean(np.square(new_audio)))) if new_audio.size else 0.0
+                    gain = (new_rms / orig_rms) if orig_rms > 1e-6 else 1.0
+                    os.replace(str(temp_path), file_path)
+                    return float(gain), float(orig_rms)
+                finally:
+                    if temp_path.exists():
+                        try:
+                            temp_path.unlink()
+                        except OSError:
+                            pass
+
             audio_np, sr = sf.read(file_path, dtype='float32')
             current_peak = np.max(np.abs(audio_np))
             if current_peak < 1e-6:
@@ -482,8 +517,9 @@ async def normalize_track(project_id: str, track_id: str, target_peak_db: float 
     track["peaks"] = await asyncio.to_thread(compute_audio_peaks, file_path)
     data["updated_at"] = time.time()
     save_project_json(project_id, data)
-    print(f"[Audio Studio] Normalized track '{track.get('name')}' (Peak: {orig_peak:.3f} -> Gain: {gain_factor:.2f}x)")
-    return {"status": "normalized", "gain_factor": gain_factor, "project": data}
+    label = f"{target_lufs} LUFS" if mode == "lufs" else f"Peak: {orig_peak:.3f}"
+    print(f"[Audio Studio] Normalized track '{track.get('name')}' ({label} -> Gain: {gain_factor:.2f}x)")
+    return {"status": "normalized", "mode": mode, "gain_factor": gain_factor, "project": data}
 
 
 # -------------------------------------------------------------

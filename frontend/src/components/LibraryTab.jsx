@@ -14,7 +14,7 @@ import { LibraryContextMenu } from './library/LibraryContextMenu.jsx';
 import { VideoPreviewModal, DeleteConfirmModal, RenameModal, CreateFolderModal } from './library/LibraryModals.jsx';
 
 
-const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, isActive }) => {
+const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, isActive }) => {
     const [items, setItems] = useState([]);
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedItems, setSelectedItems] = useState([]);
@@ -780,6 +780,7 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, isActive }) => {
                 handleRename={handleRename}
                 onSeparate={onSeparate}
                 onAnalyze={onAnalyze}
+                onSendToStudio={onSendToStudio}
                 handleDelete={handleDelete}
             />
 

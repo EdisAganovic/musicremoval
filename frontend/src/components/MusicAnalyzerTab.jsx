@@ -55,7 +55,7 @@ const PROFANITY_PRESET_PROMPT = `Analyze the spoken audio to detect all swear wo
 
 const DEFAULT_SHARIA_KEYWORDS = "Jesus, Christ, Lord, swear, bet, casino, wine, alcohol, beer";
 
-const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFileCleared, _onSendToStudio }) => {
+const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFileCleared, onSendToStudio }) => {
   const activeLibraryFile = libraryFile || initialFilePath;
   const [file, setFile] = useState(null);
   const [libraryFilePath, setLibraryFilePath] = useState(null);
@@ -674,6 +674,15 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
                 >
                   <PlayCircle className="w-3.5 h-3.5" />
                   <span>Play Clean</span>
+                </button>
+              )}
+
+              {onSendToStudio && (censoredFile || libraryFilePath || analysisResult?.source_file) && (
+                <button
+                  onClick={() => onSendToStudio(censoredFile || libraryFilePath || analysisResult?.source_file)}
+                  className="px-3.5 py-2 bg-primary-400/15 hover:bg-primary-400/25 text-primary-400 rounded-lg text-xs font-bold transition-all border border-primary-400/30 flex items-center space-x-1"
+                >
+                  <span>Send to Studio</span>
                 </button>
               )}
             </div>

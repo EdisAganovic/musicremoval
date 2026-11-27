@@ -27,6 +27,7 @@ export function TrackControls({
 }) {
   const isEditing = editingTrackId === track.id;
   const [normalizing, setNormalizing] = useState(false);
+  const [normalizingLufs, setNormalizingLufs] = useState(false);
 
   return (
     <div className="studio-track-controls w-56 border-r border-gray-800 p-2.5 flex flex-col justify-between shrink-0 select-none" style={{ "--track-color": track.color || "#3b82f6" }}>
@@ -136,22 +137,39 @@ export function TrackControls({
         </div>
 
         <div className="flex items-center gap-1">
-          {/* Normalize Volume */}
+          {/* Normalize Volume (Peak) */}
           <button
             onClick={async () => {
-              if (normalizing) return;
+              if (normalizing || normalizingLufs) return;
               setNormalizing(true);
-              try { await handleNormalizeTrack(track.id); }
+              try { await handleNormalizeTrack(track.id, "peak"); }
               finally { setNormalizing(false); }
             }}
-            disabled={normalizing}
+            disabled={normalizing || normalizingLufs}
             aria-label={`Normalize ${track.name}`}
             aria-busy={normalizing}
             className="studio-normalize"
             title="Normalize audio peaks to -0.5 dBFS"
           >
             {normalizing ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" /> : <Gauge className="w-3.5 h-3.5" />}
-            <span>{normalizing ? "Working…" : "Normalize"}</span>
+            <span>{normalizing ? "Working…" : "Peak"}</span>
+          </button>
+
+          {/* Normalize Loudness (-14 LUFS) */}
+          <button
+            onClick={async () => {
+              if (normalizing || normalizingLufs) return;
+              setNormalizingLufs(true);
+              try { await handleNormalizeTrack(track.id, "lufs"); }
+              finally { setNormalizingLufs(false); }
+            }}
+            disabled={normalizing || normalizingLufs}
+            aria-label={`Normalize ${track.name} to -14 LUFS`}
+            aria-busy={normalizingLufs}
+            className="studio-normalize"
+            title="Normalize integrated loudness to -14 LUFS"
+          >
+            {normalizingLufs ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" /> : <span>-14 LUFS</span>}
           </button>
 
           {/* Scan Bleed */}

@@ -61,7 +61,7 @@ export const SeparationV2View = ({
   const selectedBatchCount = batchFiles.filter((item) => item.selected).length;
 
   return (
-    <div className="space-y-4 max-w-5xl mx-auto pb-44">
+    <div className="space-y-4 max-w-6xl mx-auto pb-8">
       <div className="grid gap-4 lg:grid-cols-2 lg:items-stretch">
         <section className="order-2 flex w-full flex-col rounded-2xl border border-white/10 bg-dark-900/60 p-3 shadow-xl">
           <p className="mb-2 px-1 text-[10px] font-black uppercase tracking-widest text-gray-500">
@@ -442,7 +442,7 @@ export const SeparationV2View = ({
               {instrumentalFile && (
                 <button
                   onClick={handlePlayInstrumentalInBrowser}
-                  className="rounded-lg bg-purple-600 px-3 py-2 text-xs font-bold text-white"
+                  className="rounded-lg bg-primary-500 hover:bg-primary-400 px-3 py-2 text-xs font-bold text-dark-950 transition-colors"
                 >
                   Instrumental
                 </button>
