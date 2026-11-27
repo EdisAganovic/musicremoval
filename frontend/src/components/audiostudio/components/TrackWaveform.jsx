@@ -49,6 +49,7 @@ function TrackWaveformComponent({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const draw = () => {
     const ctx = canvas.getContext("2d");
     const dpr = window.devicePixelRatio || 1;
     const width = canvas.clientWidth;
@@ -92,6 +93,11 @@ function TrackWaveformComponent({
 
       ctx.fillRect(x, topY, barWidth, barHeight);
     }
+    };
+    draw();
+    const observer = new ResizeObserver(draw);
+    observer.observe(canvas);
+    return () => observer.disconnect();
   }, [peakData, track.color]);
 
   return (

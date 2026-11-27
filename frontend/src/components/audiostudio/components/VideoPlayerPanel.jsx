@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from "react";
+import React from "react";
+import { PanelResizeHandle } from "./PanelResizeHandle";
 import { Video, Maximize2, Minimize2 } from "lucide-react";
 import { BACKEND_URL } from "../../../config";
 
@@ -8,31 +9,15 @@ export function VideoPlayerPanel({
   videoExpanded,
   setVideoExpanded,
   videoWidth,
+  videoHeight,
   setVideoWidth,
   isPlayingRef
 }) {
-  const [isResizing, setIsResizing] = useState(false);
-
-  useEffect(() => {
-    if (!isResizing) return;
-    const onMouseMove = (e) => {
-      const newWidth = Math.max(260, Math.min(600, e.clientX));
-      setVideoWidth(newWidth);
-    };
-    const onMouseUp = () => setIsResizing(false);
-    window.addEventListener("mousemove", onMouseMove);
-    window.addEventListener("mouseup", onMouseUp);
-    return () => {
-      window.removeEventListener("mousemove", onMouseMove);
-      window.removeEventListener("mouseup", onMouseUp);
-    };
-  }, [isResizing, setVideoWidth]);
-
   if (!videoFile) return null;
 
   return (
     <div
-      className={`relative bg-[#060a14] border-r border-gray-800/90 flex flex-col shrink-0 transition-[width] duration-75 select-none ${
+      className={`studio-video-panel relative bg-[#060a14] border-r border-gray-800/90 flex flex-col shrink-0 select-none ${
         videoExpanded ? "" : "w-10 overflow-hidden"
       }`}
       style={{ width: videoExpanded ? `${videoWidth}px` : "40px" }}
@@ -54,7 +39,7 @@ export function VideoPlayerPanel({
 
       {/* Video Content */}
       {videoExpanded ? (
-        <div className="flex-1 flex flex-col justify-center items-center p-3 bg-black/80">
+        <div className="flex-1 min-h-0 overflow-hidden flex flex-col justify-center items-center p-3 bg-black/80">
           {videoFile ? (
             <>
               <video
@@ -68,7 +53,8 @@ export function VideoPlayerPanel({
                     videoRef.current.pause();
                   }
                 }}
-                className="w-full max-h-[260px] object-contain rounded-lg shadow-xl bg-black border border-gray-900"
+                style={{ height: `${videoHeight}px`, maxHeight: 'calc(100% - 30px)' }}
+                className="w-full min-h-0 object-contain rounded-lg shadow-xl bg-black border border-gray-900"
               />
               <div className="mt-2 text-[10px] text-gray-500 font-mono text-center truncate w-full">
                 {videoFile.split(/[/\\]/).pop()}
@@ -90,11 +76,7 @@ export function VideoPlayerPanel({
 
       {/* Resize Handle */}
       {videoExpanded && (
-        <div
-          onMouseDown={() => setIsResizing(true)}
-          className="absolute top-0 bottom-0 right-0 w-1.5 cursor-ew-resize hover:bg-blue-500/50 transition-colors z-30"
-          title="Drag to resize video preview width"
-        />
+        <PanelResizeHandle label="Resize video panel" value={videoWidth} min={200} max={600} onChange={setVideoWidth} />
       )}
     </div>
   );

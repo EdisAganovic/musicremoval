@@ -15,6 +15,7 @@ LIBRARY_FILE = os.path.join(DATA_DIR, "library.json")
 QUEUE_FILE = os.path.join(DATA_DIR, "download_queue.json")
 NOTIFICATIONS_FILE = os.path.join(DATA_DIR, "notifications.json")
 METADATA_CACHE_FILE = os.path.join(DATA_DIR, "metadata_cache.json")
+HASH_CACHE_FILE = os.path.join(DATA_DIR, "hash_cache.json")
 TASKS_FILE = os.path.join(DATA_DIR, "tasks.json")
 
 # Settings

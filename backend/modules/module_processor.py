@@ -8,7 +8,7 @@ RESPONSIBILITIES:
   - Downloads FFmpeg if not present
   - Extracts source audio to high-quality WAV
   - Routes to Demucs and/or Spleeter for AI separation
-  - Handles segmentation for files >10min (splits into 600s chunks)
+  - Lets each model divide the file equally among selected GPUs
   - Calls module_audio for alignment and mixing
   - Applies final normalization (loudnorm) and encoding
 
@@ -36,14 +36,14 @@ DEPENDENCIES:
   - module_demucs: AI separation (htdemucs model)
   - module_audio: Alignment via cross-correlation, mixing
 """
-import json
 import os
-import sys
-import subprocess
-import tempfile
 import shutil
+import subprocess
+import sys
+import tempfile
 import time
-from colorama import Fore, Back, Style
+
+from colorama import Back, Fore, Style
 
 # Ensure UTF-8 output on Windows
 if hasattr(sys.stdout, "reconfigure"):
@@ -56,367 +56,43 @@ try:
 except ImportError:
     tracked_run = subprocess.run
 
-from module_cuda import check_gpu_cuda_support
 from core.constants import (
-    DEFAULT_MODEL,
-    DEFAULT_ROFORMER_MODEL,
-    DEFAULT_TIGER_TARGET,
-    DEFAULT_TIGER_OVERLAP,
-    DEFAULT_TIGER_BATCH_SIZE,
-    DEFAULT_ROFORMER_BATCH_SIZE,
     DEFAULT_DEMUCS_JOBS,
+    DEFAULT_MODEL,
+    DEFAULT_ROFORMER_BATCH_SIZE,
+    DEFAULT_ROFORMER_MODEL,
+    DEFAULT_TIGER_BATCH_SIZE,
+    DEFAULT_TIGER_OVERLAP,
+    DEFAULT_TIGER_TARGET,
 )
+from module_audio import align_audio_tracks, mix_audio_tracks
+from modules.module_cuda import check_gpu_cuda_support
+from modules.module_demucs import separate_with_demucs
 from module_ffmpeg import (
-    get_audio_duration, FFMPEG_EXE, convert_audio_with_ffmpeg,
-    get_audio_tracks, get_file_metadata, resolve_h264_video_codec,
-    execute_super_keyframe_nvenc_export, get_resolution_scale_filter,
-    check_fdk_aac_codec
+    FFMPEG_EXE,
+    check_fdk_aac_codec,
+    convert_audio_with_ffmpeg,
+    get_audio_duration,
+    get_audio_tracks,
+    get_file_metadata,
 )
-from module_spleeter import separate_with_spleeter
-from module_demucs import separate_with_demucs
-from module_audio import align_audio_tracks, mix_audio_tracks, calculate_audio_lag
+from modules.module_spleeter import separate_with_spleeter
 
-def execute_ffmpeg_video_export(input_file, audio_file, output_file, output_format, video_codec, video_bitrate, audio_codec, audio_bitrate, skip_video_encoding=False, super_keyframe=False, resolution="1080p", description="video", update_progress_cb=None):
-    """
-    Executes FFmpeg to create the final video with fallback:
-    1. If skip_video_encoding or video_codec == 'copy' -> uses '-c:v copy'
-    2. If super_keyframe is enabled -> attempts parallel dual-NVENC chunked export
-    3. Primary encoder: resolved codec (e.g. h264_nvenc)
-    4. Fallback 1: libx264 (if h264_nvenc fails during execution)
-    5. Fallback 2: copy (if re-encoding fails entirely)
-    """
-    if super_keyframe and not skip_video_encoding and video_codec != "copy":
-        resolved = resolve_h264_video_codec(video_codec)
-        if resolved == "h264_nvenc":
-            try:
-                print(f"\n{Fore.CYAN}[Super Keyframe] Attempting parallel multi-chunk NVENC video export...{Style.RESET_ALL}")
-                if execute_super_keyframe_nvenc_export(
-                    input_file=input_file,
-                    audio_file=audio_file,
-                    output_file=output_file,
-                    output_format=output_format,
-                    video_bitrate=video_bitrate,
-                    audio_codec=audio_codec,
-                    audio_bitrate=audio_bitrate,
-                    resolution=resolution,
-                    update_progress_cb=update_progress_cb
-                ):
-                    return True
-            except Exception as e:
-                print(f"{Fore.YELLOW}Super Keyframe export failed: {e}. Falling back to standard pipeline.{Style.RESET_ALL}")
-
-    codec_to_try = resolve_h264_video_codec(video_codec) if not skip_video_encoding else "copy"
-
-    tmp_target = output_file + ".tmp"
-
-    def build_cmd(vcodec):
-        cmd = [
-            FFMPEG_EXE, "-loglevel", "error", "-y",
-        ]
-        if vcodec == "h264_nvenc":
-            cmd.extend(["-hwaccel", "cuda"])
-        cmd.extend([
-            "-i", input_file,
-            "-i", audio_file,
-        ])
-        if vcodec == "copy":
-            cmd.extend(["-c:v", "copy"])
-        else:
-            scale_filter = get_resolution_scale_filter(resolution)
-            cmd.extend(["-vf", scale_filter, "-c:v", vcodec])
-            if vcodec == "h264_nvenc":
-                cmd.extend(["-preset", "p4", "-tune", "hq"])
-            if video_bitrate:
-                cmd.extend(["-b:v", video_bitrate])
-
-        cmd.extend(["-c:a", audio_codec])
-        if audio_bitrate:
-            cmd.extend(["-b:a", audio_bitrate])
-
-        cmd.extend(["-map", "0:v:0", "-map", "1:a:0", "-shortest"])
-        if output_format == "mp4":
-            cmd.extend(["-f", "mp4"])
-        elif output_format == "mkv":
-            cmd.extend(["-f", "matroska"])
-        cmd.append(tmp_target)
-        return cmd
-
-    attempts = [codec_to_try]
-    if codec_to_try == "h264_nvenc":
-        attempts.append("libx264")
-    if codec_to_try != "copy" and "copy" not in attempts:
-        attempts.append("copy")
-
-    last_error = None
-    for attempt_codec in attempts:
-        cmd = build_cmd(attempt_codec)
-        print(f"\n{Fore.MAGENTA}Executing ({description} with {attempt_codec}): {' '.join(cmd)}{Style.RESET_ALL}")
-        if update_progress_cb:
-            update_progress_cb("Finalizing output", 95)
-        try:
-            tracked_run(cmd, check=True)
-            if os.path.exists(tmp_target) and os.path.getsize(tmp_target) > 0:
-                if os.path.exists(output_file):
-                    try:
-                        os.remove(output_file)
-                    except OSError:
-                        pass
-                shutil.move(tmp_target, output_file)
-                print(f"{Fore.GREEN}[OK] Successfully created {description} output: {output_file} (using {attempt_codec}){Style.RESET_ALL}")
-                return True
-        except subprocess.CalledProcessError as e:
-            last_error = e
-            if os.path.exists(tmp_target):
-                try:
-                    os.remove(tmp_target)
-                except OSError:
-                    pass
-            print(f"{Fore.YELLOW}Warning: Video export with '{attempt_codec}' failed. Attempting next fallback...{Style.RESET_ALL}")
-
-    if os.path.exists(tmp_target):
-        try:
-            os.remove(tmp_target)
-        except OSError:
-            pass
-    print(f"{Fore.RED}Error: All video export codec attempts failed for {output_file}: {last_error}{Style.RESET_ALL}")
-    raise last_error
-
-# Supported file extensions
-VIDEO_EXTENSIONS = ('.mp4', '.mkv', '.mov', '.avi', '.flv', '.webm', '.wmv')
-AUDIO_EXTENSIONS = ('.mp3', '.wav', '.flac', '.aac', '.ogg', '.m4a', '.wma')
+from modules.processor_config import (
+    is_audio_file,
+    is_file_processed,
+    load_config,
+)
+from modules.processor_export import (
+    encode_instrumental_output,
+    execute_ffmpeg_video_export,
+)
+from modules.processor_sync import synchronize_processed_audio
+from services.gpu_workload_stats import update_active_pipeline_step
 
 # Local temp directory
 TEMP_DIR = "_temp"
-
-# Default configuration
-DEFAULT_CONFIG = {
-    "video": {
-        "codec": "copy",
-        "bitrate": None
-    },
-    "audio": {
-        "codec": "aac",
-        "bitrate": "192k"
-    },
-    "output": {
-        "format": "mp4"
-    },
-    "processing": {
-        "demucs_workers": 4,
-        "skip_video_encoding": False
-    }
-}
-
-def load_config(config_path='data/video.json'):
-    """
-    Loads and validates the video.json configuration file.
-    Returns a validated config dict, falling back to defaults on any error.
-    """
-    config = DEFAULT_CONFIG.copy()
-    
-    if not os.path.exists(config_path):
-        print(f"{Fore.YELLOW}Config file '{config_path}' not found. Using default settings.{Style.RESET_ALL}")
-        return config
-    
-    try:
-        with open(config_path, 'r', encoding='utf-8') as f:
-            user_config = json.load(f)
-        
-        # Validate and merge user config with defaults
-        if not isinstance(user_config, dict):
-            raise ValueError("Config must be a JSON object")
-        
-        # Validate video settings
-        if 'video' in user_config:
-            if not isinstance(user_config['video'], dict):
-                raise ValueError("'video' must be an object")
-            video_config = user_config['video']
-            if 'codec' in video_config:
-                if not isinstance(video_config['codec'], str):
-                    raise ValueError("'video.codec' must be a string")
-                config['video']['codec'] = video_config['codec']
-            if 'bitrate' in video_config:
-                if video_config['bitrate'] is not None and not isinstance(video_config['bitrate'], str):
-                    raise ValueError("'video.bitrate' must be a string (e.g., '1800k') or null")
-                config['video']['bitrate'] = video_config['bitrate']
-        
-        # Validate audio settings
-        if 'audio' in user_config:
-            if not isinstance(user_config['audio'], dict):
-                raise ValueError("'audio' must be an object")
-            audio_config = user_config['audio']
-            if 'codec' in audio_config:
-                if not isinstance(audio_config['codec'], str):
-                    raise ValueError("'audio.codec' must be a string")
-                config['audio']['codec'] = audio_config['codec']
-            if 'bitrate' in audio_config:
-                if audio_config['bitrate'] is not None and not isinstance(audio_config['bitrate'], str):
-                    raise ValueError("'audio.bitrate' must be a string (e.g., '128k') or null")
-                config['audio']['bitrate'] = audio_config['bitrate']
-        
-        # Validate output settings
-        if 'output' in user_config:
-            if not isinstance(user_config['output'], dict):
-                raise ValueError("'output' must be an object")
-            output_config = user_config['output']
-            if 'format' in output_config:
-                if not isinstance(output_config['format'], str):
-                    raise ValueError("'output.format' must be a string")
-                config['output']['format'] = output_config['format']
-        
-        # Validate processing settings
-        if 'processing' not in config:
-            config['processing'] = {'demucs_workers': 4, 'skip_video_encoding': False}
-        if 'processing' in user_config:
-            if not isinstance(user_config['processing'], dict):
-                raise ValueError("'processing' must be an object")
-            proc_config = user_config['processing']
-            if 'demucs_workers' in proc_config:
-                if not isinstance(proc_config['demucs_workers'], int):
-                    raise ValueError("'processing.demucs_workers' must be an integer")
-                config['processing']['demucs_workers'] = proc_config['demucs_workers']
-            if 'skip_video_encoding' in proc_config:
-                config['processing']['skip_video_encoding'] = bool(proc_config['skip_video_encoding'])
-
-        print(f"{Fore.GREEN}Configuration loaded successfully from '{config_path}'.{Style.RESET_ALL}")
-        return config
-        
-    except json.JSONDecodeError as e:
-        print(f"{Fore.RED}Error: Invalid JSON in '{config_path}': {e}{Style.RESET_ALL}")
-        print(f"{Fore.YELLOW}Using default settings.{Style.RESET_ALL}")
-        return DEFAULT_CONFIG.copy()
-    except ValueError as e:
-        print(f"{Fore.RED}Error: Invalid configuration in '{config_path}': {e}{Style.RESET_ALL}")
-        print(f"{Fore.YELLOW}Using default settings.{Style.RESET_ALL}")
-        return DEFAULT_CONFIG.copy()
-    except Exception as e:
-        print(f"{Fore.RED}Error: Could not load '{config_path}': {e}{Style.RESET_ALL}")
-        print(f"{Fore.YELLOW}Using default settings.{Style.RESET_ALL}")
-        return DEFAULT_CONFIG.copy()
-
-
-def is_audio_file(file_path):
-    """Check if the file is an audio-only file."""
-    return file_path.lower().endswith(AUDIO_EXTENSIONS)
-
-
-def is_video_file(file_path):
-    """Check if the file is a video file."""
-    return file_path.lower().endswith(VIDEO_EXTENSIONS)
-
-def is_file_processed(input_file):
-    """
-    Check if the input file has already been processed and the output exists in the 'nomusic' folder.
-    Returns the path to the existing output file if found, otherwise None.
-    """
-    from core.constants import NOMUSIC_DIR
-    output_folder = NOMUSIC_DIR
-    if not os.path.exists(output_folder):
-        return None
-
-    # Strip UUID from input filename if present (36 chars uuid + 1 char underscore)
-    raw_name = os.path.basename(input_file)
-    if "_" in raw_name and len(raw_name.split("_")[0]) == 36:
-        clean_name_base = os.path.splitext("_".join(raw_name.split("_")[1:]))[0]
-    else:
-        clean_name_base = os.path.splitext(raw_name)[0]
-
-    # Search for files in nomusic folder that contain the clean_name_base
-    for f in os.listdir(output_folder):
-        if clean_name_base in f and f.startswith("nomusic_"):
-            return os.path.join(output_folder, f)
-            
-    return None
-
-
-def _encode_instrumental_output(instrumental_wav_path, is_audio_only, input_file, output_folder,
-                                 base_filename, settings, skip_video_encoding, original_duration):
-    """
-    Encode the instrumental/karaoke track into a final output file, mirroring the
-    audio/video finalization in process_file's Step 5 (same codec/format settings)
-    but for the instrumental source instead of the vocal mixture. Kept as a
-    separate, simpler helper rather than folding into Step 5's delicate
-    audio+video muxing logic, since this is a secondary/optional output and
-    failure here should never take down the primary vocals output.
-
-    Returns the output path on success, or None on failure (logged, not raised).
-    """
-    try:
-        temp_instrumental_aac_file = tempfile.NamedTemporaryFile(suffix="_instrumental.aac", delete=False, dir=TEMP_DIR)
-        instrumental_aac_path = temp_instrumental_aac_file.name
-        temp_instrumental_aac_file.close()
-
-        try:
-            if not convert_audio_with_ffmpeg(instrumental_wav_path, instrumental_aac_path, normalize_audio=True):
-                print(f"{Fore.YELLOW}Warning: Failed to finalize instrumental audio format, skipping instrumental output.{Style.RESET_ALL}")
-                return None
-
-            video_settings = settings.get('video', {})
-            audio_settings = settings.get('audio', {})
-            output_settings = settings.get('output', {})
-            audio_codec = audio_settings.get('codec', 'aac')
-            audio_bitrate = audio_settings.get('bitrate')
-
-            if is_audio_only:
-                audio_output_format = "mp3"
-                if input_file.lower().endswith('.flac'):
-                    audio_output_format = "flac"
-                elif input_file.lower().endswith('.wav'):
-                    audio_output_format = "wav"
-                elif input_file.lower().endswith('.m4a'):
-                    audio_output_format = "m4a"
-
-                output_instrumental = os.path.join(output_folder, f"{base_filename}_instrumental.{audio_output_format}")
-                final_ffmpeg_cmd = [FFMPEG_EXE, "-loglevel", "error", "-y", "-i", instrumental_aac_path]
-                if audio_output_format == "flac":
-                    final_ffmpeg_cmd.extend(["-c:a", "flac"])
-                elif audio_output_format == "wav":
-                    final_ffmpeg_cmd.extend(["-c:a", "pcm_s16le"])
-                elif audio_output_format == "mp3":
-                    final_ffmpeg_cmd.extend(["-c:a", "libmp3lame"])
-                    if audio_bitrate:
-                        final_ffmpeg_cmd.extend(["-b:a", audio_bitrate])
-                elif audio_output_format == "m4a":
-                    final_ffmpeg_cmd.extend(["-c:a", audio_codec if audio_codec != "libmp3lame" else "aac"])
-                    if audio_bitrate:
-                        final_ffmpeg_cmd.extend(["-b:a", audio_bitrate])
-                else:
-                    final_ffmpeg_cmd.extend(["-c:a", audio_codec])
-                    if audio_bitrate:
-                        final_ffmpeg_cmd.extend(["-b:a", audio_bitrate])
-                final_ffmpeg_cmd.append(output_instrumental)
-
-                print(f"{Fore.MAGENTA}Executing (instrumental): {' '.join(final_ffmpeg_cmd)}{Style.RESET_ALL}")
-                tracked_run(final_ffmpeg_cmd, check=True)
-                print(f"{Fore.GREEN}[OK] Successfully created instrumental output: {output_instrumental}{Style.RESET_ALL}")
-                return output_instrumental
-            else:
-                video_codec = video_settings.get('codec', 'copy')
-                output_format = output_settings.get('format', 'mp4')
-                output_instrumental = os.path.join(output_folder, f"{base_filename}_instrumental.{output_format}")
-
-                execute_ffmpeg_video_export(
-                    input_file=input_file,
-                    audio_file=instrumental_aac_path,
-                    output_file=output_instrumental,
-                    output_format=output_format,
-                    video_codec=video_codec,
-                    video_bitrate=video_settings.get('bitrate'),
-                    audio_codec=audio_codec,
-                    audio_bitrate=audio_bitrate,
-                    skip_video_encoding=skip_video_encoding,
-                    description="instrumental"
-                )
-                return output_instrumental
-        finally:
-            if os.path.exists(instrumental_aac_path):
-                try:
-                    os.remove(instrumental_aac_path)
-                except OSError:
-                    pass
-    except Exception as e:
-        print(f"{Fore.YELLOW}Warning: Failed to create instrumental output: {e}{Style.RESET_ALL}")
-        return None
+_encode_instrumental_output = encode_instrumental_output
 
 
 def process_file(input_file, keep_temp=False, duration=None, progress_callback=None, model=DEFAULT_MODEL, roformer_model=DEFAULT_ROFORMER_MODEL, tiger_target=DEFAULT_TIGER_TARGET, tiger_overlap=DEFAULT_TIGER_OVERLAP, tiger_batch_size=DEFAULT_TIGER_BATCH_SIZE, roformer_batch_size=DEFAULT_ROFORMER_BATCH_SIZE, demucs_jobs=DEFAULT_DEMUCS_JOBS, skip_video_encoding=None, export_instrumental=False, remove_silence=False, super_keyframe=False, resolution="1080p", skip_docker_image=True):
@@ -584,45 +260,14 @@ def process_file(input_file, keep_temp=False, duration=None, progress_callback=N
         timings['extract'] = extract_end - extract_start
         print(f"{Fore.GREEN}Audio extraction took {timings['extract']:.2f}s{Style.RESET_ALL}")
 
-        # Shared segmentation logic to avoid double splitting (only for Demucs / Spleeter models when > 10 min)
-        # Roformer and TIGER process the full audio natively without file splitting.
-        SEGMENT_DURATION = 600
-        actual_extracted_duration = get_audio_duration(temp_audio_wav_path) or original_duration
-        is_roformer_or_tiger = model in ["roformer", "bgm", "mel_band_roformer", "tiger", "tiger_dnr", "tiger-dnr"]
-        if not is_roformer_or_tiger and actual_extracted_duration and actual_extracted_duration > SEGMENT_DURATION:
-            print(f"\n{Fore.YELLOW}Audio duration ({actual_extracted_duration:.2f}s) exceeds 10 minutes. Splitting audio ONCE for all models...{Style.RESET_ALL}\n")
-            shared_segments_dir = tempfile.mkdtemp(dir=TEMP_DIR)
-            temp_dirs_to_cleanup.append(shared_segments_dir)
-            shared_segments = []
-            
-            curr_start = 0
-            seg_idx = 0
-            while curr_start < actual_extracted_duration:
-                seg_dur = min(SEGMENT_DURATION, actual_extracted_duration - curr_start)
-                seg_name = f"part_{seg_idx:03d}.wav"
-                seg_path = os.path.join(shared_segments_dir, seg_name)
-                
-                split_cmd = [
-                    FFMPEG_EXE, "-y", "-loglevel", "error",
-                    "-i", temp_audio_wav_path,
-                    "-ss", str(curr_start),
-                    "-t", str(seg_dur),
-                    seg_path
-                ]
-                print(f"- [Shared] Splitting audio: {seg_name} ({curr_start:.2f}s - {curr_start+seg_dur:.2f}s)")
-                tracked_run(split_cmd, check=True)
-                shared_segments.append(seg_path)
-                
-                curr_start += seg_dur
-                seg_idx += 1
-            print(f"\n{Fore.GREEN}[OK] Audio splitted into {len(shared_segments)} shared segments.{Style.RESET_ALL}")
+        # Each model divides its input using the saved GPU workload percentages.
 
         # Step 2 & 3: Run AI Source Separation Models
         settings = load_config('data/video.json')
         demucs_workers = settings.get('processing', {}).get('demucs_workers', 4)
 
         if model in ["roformer", "bgm", "mel_band_roformer"]:
-            from module_roformer import separate_with_roformer
+            from modules.module_roformer import separate_with_roformer
             print(f"{Fore.CYAN}Starting Mel-Band Roformer BGM separation (Cartoon / Movie Mode)...{Style.RESET_ALL}")
             r_start = time.time()
             update_progress("Running Mel-Band Roformer BGM", 40)
@@ -651,7 +296,7 @@ def process_file(input_file, keep_temp=False, duration=None, progress_callback=N
                 demucs_instrumental_wav_path = roformer_music_path
 
         elif model in ["tiger", "tiger_dnr", "tiger-dnr"]:
-            from module_tiger import separate_with_tiger
+            from modules.module_tiger import separate_with_tiger
             print(f"{Fore.CYAN}Starting TIGER-DnR separation (Cinematic 3-Stem Model)...{Style.RESET_ALL}")
             t_start = time.time()
             update_progress("Running TIGER-DnR", 40)
@@ -687,74 +332,36 @@ def process_file(input_file, keep_temp=False, duration=None, progress_callback=N
             use_spleeter = model in ["spleeter", "both"] or str(model).startswith("spleeter")
             use_demucs = model in ["demucs", "both"] or "demucs" in str(model)
 
-            # Multi-GPU / Concurrent Model Execution
-            from concurrent.futures import ThreadPoolExecutor
-            from core.gpu_pool import gpu_pool
-
-            if use_spleeter and use_demucs:
-                print(f"\n{Fore.CYAN}[Multi-GPU / Concurrent Mode] Executing Demucs (GPU 0) and Spleeter (GPU 1 / Pool) simultaneously...{Style.RESET_ALL}")
-                update_progress("Running Demucs & Spleeter in Parallel", 35)
-                both_start = time.time()
-
-                def run_spleeter_job():
-                    s_t0 = time.time()
-                    vocal_p, inst_p, s_temp = separate_with_spleeter(
-                        temp_audio_wav_path, spleeter_out_path, base_audio_name_no_ext,
-                        pre_split_segments=shared_segments, want_instrumental=export_instrumental,
-                        skip_docker_image=skip_docker_image
-                    )
-                    timings['spleeter'] = time.time() - s_t0
-                    print(f"{Fore.GREEN}[Parallel] Spleeter took {timings['spleeter']:.2f}s{Style.RESET_ALL}")
-                    return vocal_p, inst_p, s_temp
-
-                def run_demucs_job():
-                    d_t0 = time.time()
-                    vocal_p, inst_p, d_temp = separate_with_demucs(
-                        temp_audio_wav_path, demucs_base_out_path, base_audio_name_no_ext,
-                        max_workers=demucs_workers, pre_split_segments=shared_segments, want_instrumental=export_instrumental
-                    )
-                    timings['demucs'] = time.time() - d_t0
-                    print(f"{Fore.GREEN}[Parallel] Demucs took {timings['demucs']:.2f}s{Style.RESET_ALL}")
-                    return vocal_p, inst_p, d_temp
-
-                with ThreadPoolExecutor(max_workers=2) as parallel_exec:
-                    f_spleeter = parallel_exec.submit(run_spleeter_job)
-                    f_demucs = parallel_exec.submit(run_demucs_job)
-
-                    spleeter_vocal_wav_path, spleeter_instrumental_wav_path, temp_spleeter_segments_dir = f_spleeter.result()
-                    demucs_vocal_wav_path, demucs_instrumental_wav_path, temp_demucs_segments_dir = f_demucs.result()
-
-                print(f"{Fore.GREEN}Combined Demucs + Spleeter parallel run finished in {time.time() - both_start:.2f}s{Style.RESET_ALL}")
-
+            # These engines can both target GPU 0. Run combined mode in order
+            # so the combined run does not put two models on the same GPU at once.
+            if use_spleeter:
+                print(f"{Fore.CYAN}Starting Spleeter separation...{Style.RESET_ALL}")
+                s_start = time.time()
+                update_progress("Running Spleeter", 15)
+                spleeter_vocal_wav_path, spleeter_instrumental_wav_path, temp_spleeter_segments_dir = separate_with_spleeter(
+                    temp_audio_wav_path, spleeter_out_path, base_audio_name_no_ext,
+                    pre_split_segments=shared_segments, want_instrumental=export_instrumental,
+                    skip_docker_image=skip_docker_image
+                )
+                s_end = time.time()
+                timings['spleeter'] = s_end - s_start
+                print(f"{Fore.GREEN}Spleeter took {timings['spleeter']:.2f}s{Style.RESET_ALL}")
             else:
-                if use_spleeter:
-                    print(f"{Fore.CYAN}Starting Spleeter separation...{Style.RESET_ALL}")
-                    s_start = time.time()
-                    update_progress("Running Spleeter", 15)
-                    spleeter_vocal_wav_path, spleeter_instrumental_wav_path, temp_spleeter_segments_dir = separate_with_spleeter(
-                        temp_audio_wav_path, spleeter_out_path, base_audio_name_no_ext,
-                        pre_split_segments=shared_segments, want_instrumental=export_instrumental,
-                        skip_docker_image=skip_docker_image
-                    )
-                    s_end = time.time()
-                    timings['spleeter'] = s_end - s_start
-                    print(f"{Fore.GREEN}Spleeter took {timings['spleeter']:.2f}s{Style.RESET_ALL}")
-                else:
-                    print(f"{Fore.YELLOW}Skipping Spleeter based on model selection.{Style.RESET_ALL}")
+                print(f"{Fore.YELLOW}Skipping Spleeter based on model selection.{Style.RESET_ALL}")
 
-                if use_demucs:
-                    print(f"{Fore.CYAN}Starting Demucs separation...{Style.RESET_ALL}")
-                    d_start = time.time()
-                    update_progress("Running Demucs", 15)
-                    demucs_vocal_wav_path, demucs_instrumental_wav_path, temp_demucs_segments_dir = separate_with_demucs(
-                        temp_audio_wav_path, demucs_base_out_path, base_audio_name_no_ext,
-                        max_workers=demucs_workers, pre_split_segments=shared_segments, want_instrumental=export_instrumental
-                    )
-                    d_end = time.time()
-                    timings['demucs'] = d_end - d_start
-                    print(f"{Fore.GREEN}Demucs took {timings['demucs']:.2f}s{Style.RESET_ALL}")
-                else:
-                    print(f"{Fore.YELLOW}Skipping Demucs based on model selection.{Style.RESET_ALL}")
+            if use_demucs:
+                print(f"{Fore.CYAN}Starting Demucs separation...{Style.RESET_ALL}")
+                d_start = time.time()
+                update_progress("Running Demucs", 15)
+                demucs_vocal_wav_path, demucs_instrumental_wav_path, temp_demucs_segments_dir = separate_with_demucs(
+                    temp_audio_wav_path, demucs_base_out_path, base_audio_name_no_ext,
+                    max_workers=demucs_workers, pre_split_segments=shared_segments, want_instrumental=export_instrumental
+                )
+                d_end = time.time()
+                timings['demucs'] = d_end - d_start
+                print(f"{Fore.GREEN}Demucs took {timings['demucs']:.2f}s{Style.RESET_ALL}")
+            else:
+                print(f"{Fore.YELLOW}Skipping Demucs based on model selection.{Style.RESET_ALL}")
 
             # Step 4: Logic for Aligning and Mixing the results
             print(f"{Fore.CYAN}4. Aligning and combining Spleeter (WAV) and Demucs (WAV) vocals...{Style.RESET_ALL}\n")
@@ -848,87 +455,16 @@ def process_file(input_file, keep_temp=False, duration=None, progress_callback=N
 
         # Smarter synchronization: Only pad the start based on detected lag, then pad the end.
         original_audio_duration = get_audio_duration(temp_audio_wav_path)
-        processed_audio_duration = get_audio_duration(vocal_mixture_wav_path)
-        
-        if original_audio_duration and processed_audio_duration:
-            import soundfile as sf
-            
-            # Step 4b: Detect REAL lag between original and processed mixture
-            print(f"{Fore.CYAN}4. Final synchronization check...{Style.RESET_ALL}")
-            sync_start = time.time()
-            try:
-                # Optimization: Read only the beginning of files for lag detection
-                # We need the sample rates first
-                ref_info = sf.info(temp_audio_wav_path)
-                ref_sr = ref_info.samplerate
-                proc_info = sf.info(vocal_mixture_wav_path)
-                proc_sr = proc_info.samplerate
-
-                # Read only up to 120 seconds of frames
-                max_frames_ref = int(ref_sr * 120)
-                max_frames_proc = int(proc_sr * 120)
-
-                ref_audio_segment, _ = sf.read(temp_audio_wav_path, frames=max_frames_ref)
-                proc_audio_segment, _ = sf.read(vocal_mixture_wav_path, frames=max_frames_proc)
-                
-                # Detect REAL lag between original and processed mixture using segments
-                _, lag_ms = calculate_audio_lag(proc_audio_segment, proc_sr, ref_audio_segment, ref_sr)
-                
-                print(f"{Fore.BLUE}Detected start lag: {lag_ms:.2f} ms{Style.RESET_ALL}")
-                
-                # If lag is very large (e.g. > 1s), it's likely a misdetection or a huge error
-                # Usually AI lag is < 50ms.
-                if abs(lag_ms) > 1000:
-                    print(f"{Fore.YELLOW}Warning: Detected lag is suspiciously large. Limiting to 0.{Style.RESET_ALL}")
-                    lag_ms = 0
-                
-                adj_temp_file = tempfile.NamedTemporaryFile(suffix=".wav", delete=False, dir=TEMP_DIR)
-                adj_temp_path = adj_temp_file.name
-                adj_temp_file.close()
-
-                # Build filter chain: 
-                # 1. adelay for the start lag
-                # 2. apad to fill the remaining duration at the end
-                # 3. atrim to ensure it's not LONGER than original
-                
-                filter_parts = []
-                if lag_ms > 0:
-                    filter_parts.append(f"adelay={int(lag_ms)}|{int(lag_ms)}")
-                elif lag_ms < 0:
-                    trim_start_s = abs(lag_ms) / 1000.0
-                    filter_parts.append(f"atrim=start={trim_start_s:.4f},asetpts=PTS-STARTPTS")
-
-                # Pad to original duration
-                filter_parts.append(f"apad=whole_dur={original_audio_duration}")
-
-                # Hard trim at original duration
-                filter_parts.append(f"atrim=0:{original_audio_duration}")
-                
-                adjust_cmd = [
-                    FFMPEG_EXE, "-y", "-loglevel", "error",
-                    "-i", vocal_mixture_wav_path,
-                    "-af", ",".join(filter_parts),
-                    adj_temp_path
-                ]
-                
-                print(f"{Fore.MAGENTA}Applying sync filters: {','.join(filter_parts)}{Style.RESET_ALL}")
-                tracked_run(adjust_cmd, check=True)
-                
-                os.remove(vocal_mixture_wav_path)
-                os.rename(adj_temp_path, vocal_mixture_wav_path)
-                print(f"{Fore.GREEN}[OK] Final synchronization complete.{Style.RESET_ALL}")
-                sync_end = time.time()
-                timings['sync'] = sync_end - sync_start
-                print(f"{Fore.GREEN}Synchronization check took {timings['sync']:.2f}s{Style.RESET_ALL}")
-                
-            except Exception as e:
-                print(f"{Fore.RED}Error during final sync: {e}. Keeping original mixture.{Style.RESET_ALL}")
-        else:
-            print(f"{Fore.YELLOW}Could not verify audio durations for final sync.{Style.RESET_ALL}")
+        update_active_pipeline_step("Syncing audio alignment")
+        update_progress("Syncing audio alignment", 91)
+        sync_dur = synchronize_processed_audio(temp_audio_wav_path, vocal_mixture_wav_path, original_audio_duration)
+        if sync_dur > 0:
+            timings['sync'] = sync_dur
 
         # Optional silence removal for vocals (preserving 1.0s lead-in and lead-out)
         if remove_silence:
             print(f"\n{Fore.CYAN}Applying silence removal (1.0s padding before & after vocal segments)...{Style.RESET_ALL}")
+            update_active_pipeline_step("Removing silence")
             update_progress("Removing silence", 93)
             try:
                 from modules.module_audio import remove_audio_silence
@@ -949,7 +485,8 @@ def process_file(input_file, keep_temp=False, duration=None, progress_callback=N
             final_mixture_aac_path = temp_combined_vocals_aac_file.name
             temp_combined_vocals_aac_file.close()
 
-            update_progress("Finalizing audio format", 95)
+            update_active_pipeline_step("Applying audio normalization (loudnorm)")
+            update_progress("Normalizing audio (loudnorm)", 95)
             success = convert_audio_with_ffmpeg(vocal_mixture_wav_path, final_mixture_aac_path, normalize_audio=True)
             if not success:
                 print(f"{Fore.RED}Error finalizing output audio format.{Style.RESET_ALL}")
@@ -963,7 +500,6 @@ def process_file(input_file, keep_temp=False, duration=None, progress_callback=N
 
         video_settings = settings.get('video', {})
         audio_settings = settings.get('audio', {})
-        output_settings = settings.get('output', {})
 
         audio_codec = audio_settings.get('codec', 'aac')
         audio_bitrate = audio_settings.get('bitrate')
@@ -984,6 +520,7 @@ def process_file(input_file, keep_temp=False, duration=None, progress_callback=N
             if is_audio_only:
                 # For audio-only files, just output the processed audio
                 print(f"\n{Fore.CYAN}5. Creating final audio file...{Style.RESET_ALL}")
+                update_active_pipeline_step("Encoding final audio file")
                 
                 # Determine output format based on input or config
                 audio_output_format = "mp3"  # Default for audio-only
@@ -1037,6 +574,7 @@ def process_file(input_file, keep_temp=False, duration=None, progress_callback=N
                 print(f"\n{Fore.MAGENTA}Executing: {' '.join(final_ffmpeg_cmd)}")
                 update_progress("Finalizing output", 95)
                 tracked_run(final_ffmpeg_cmd, check=True)
+                update_active_pipeline_step(None)
                 update_progress("Completed", 100)
                 print(f"\n{Fore.GREEN}[OK] Successfully created {output_audio}{Style.RESET_ALL}")
                 
@@ -1054,38 +592,29 @@ def process_file(input_file, keep_temp=False, duration=None, progress_callback=N
                 timings['output'] = output_end - output_start
 
                 if instrumental_source_wav_path:
+                    update_active_pipeline_step("Rendering instrumental track")
                     update_progress("Finalizing instrumental output", 98)
                     instrumental_output_path = _encode_instrumental_output(
                         instrumental_source_wav_path, is_audio_only, input_file, output_folder,
                         base_filename, settings, skip_video_encoding, original_duration
                     )
+                    update_active_pipeline_step(None)
 
                 return output_audio, timings, instrumental_output_path
             else:
                 # For video files, create new video with vocals
                 print(f"\n{Fore.CYAN}5. Creating final video...{Style.RESET_ALL}")
+                update_active_pipeline_step("Joining vocals with video")
+                update_progress("Joining with video", 96)
                 
-                video_codec = video_settings.get('codec', 'copy')
+                video_codec = video_settings.get('codec', 'h264_nvenc')
                 video_bitrate = video_settings.get('bitrate')
-                output_format = output_settings.get('format', 'mp4')
+                output_format = "mp4"
 
                 output_video = os.path.join(output_folder, f"{base_filename}.{output_format}")
                 print(f"{Fore.CYAN}Output video file: {output_video}{Style.RESET_ALL}")
 
-                # Override audio settings if we're skipping video encoding for specific containers
-                if skip_video_encoding:
-                    from modules.module_ffmpeg import get_video_codec
-                    v_codec = get_video_codec(input_file).lower()
-                    print(f"{Fore.BLUE}Detected video codec: {v_codec}{Style.RESET_ALL}")
-                    
-                    if v_codec in ['h264', 'hevc', 'h265']:
-                        audio_codec = 'aac'
-                        print(f"{Fore.BLUE}Using AAC audio for H.264/H.265 compatibility.{Style.RESET_ALL}")
-                    elif v_codec in ['vp9', 'av1', 'vp8']:
-                        audio_codec = 'libopus'
-                        print(f"{Fore.BLUE}Using Opus audio for WebM/AV1 compatibility.{Style.RESET_ALL}")
-                    else:
-                        print(f"{Fore.YELLOW}Unknown video codec '{v_codec}'. Using default '{audio_codec}'.{Style.RESET_ALL}")
+                audio_codec = "aac"
 
                 execute_ffmpeg_video_export(
                     input_file=input_file,
@@ -1102,6 +631,7 @@ def process_file(input_file, keep_temp=False, duration=None, progress_callback=N
                     description="vocal",
                     update_progress_cb=update_progress
                 )
+                update_active_pipeline_step(None)
                 update_progress("Completed", 100)
 
                 # Get final audio duration and compare

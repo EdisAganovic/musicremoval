@@ -1,22 +1,25 @@
 import React, { useState, useEffect, useRef, useCallback, memo } from "react";
 import axios from "axios";
 import { BACKEND_URL } from "../config";
+import { Layers, Plus } from "lucide-react";
+import "./audiostudio/studio.css";
 import { snapToGrid } from "./audiostudio/utils/audioMath";
 import { useProjectHistory } from "./audiostudio/hooks/useProjectHistory";
 import { useAudioEngine } from "./audiostudio/hooks/useAudioEngine";
+import { useStudioLayout } from "./audiostudio/hooks/useStudioLayout";
+import { useTimelineSelection } from "./audiostudio/hooks/useTimelineSelection";
+import { PanelResizeHandle } from "./audiostudio/components/PanelResizeHandle";
 
 // Sub-components & Modals
 import { DAWHeader } from "./audiostudio/components/DAWHeader";
 import { DAWTransport } from "./audiostudio/components/DAWTransport";
 import { VideoPlayerPanel } from "./audiostudio/components/VideoPlayerPanel";
 import { TimelineRuler } from "./audiostudio/components/TimelineRuler";
-import { TrackControls } from "./audiostudio/components/TrackControls";
+import { TrackLaneControls } from "./audiostudio/components/TrackLaneControls";
 import { TrackWaveform } from "./audiostudio/components/TrackWaveform";
 import { MinimapScrollbar } from "./audiostudio/components/MinimapScrollbar";
-import { CreateProjectModal } from "./audiostudio/modals/CreateProjectModal";
-import { SeparationPassModal } from "./audiostudio/modals/SeparationPassModal";
-import { ImportTrackModal } from "./audiostudio/modals/ImportTrackModal";
-import { ExportPreviewModal } from "./audiostudio/modals/ExportPreviewModal";
+import { StudioToolbar } from "./audiostudio/components/StudioToolbar";
+import { StudioModals } from "./audiostudio/modals/StudioModals";
 
 function AudioStudioTab({ isActive = true }) {
   // -------------------------------------------------------------
@@ -24,6 +27,8 @@ function AudioStudioTab({ isActive = true }) {
   // -------------------------------------------------------------
   const [projects, setProjects] = useState([]);
   const [activeProject, setActiveProject] = useState(null);
+  const activeProjectStateRef = useRef(null);
+  useEffect(() => { activeProjectStateRef.current = activeProject; }, [activeProject]);
   const [loading, setLoading] = useState(false);
   const [_error, setError] = useState(null);
   const [notificationMsg, setNotificationMsg] = useState(null);
@@ -53,20 +58,53 @@ function AudioStudioTab({ isActive = true }) {
   const [isRendering, setIsRendering] = useState(false);
   const [renderProgress, setRenderProgress] = useState("");
   const [showExportPreviewModal, setShowExportPreviewModal] = useState(false);
+  const [showBatchExports, setShowBatchExports] = useState(false);
   const [exportPreviewData, setExportPreviewData] = useState(null);
 
   // DAW Tools, Zoom, Video Panel State
   const [activeTool, setActiveTool] = useState("select");
   const [hoverTime, setHoverTime] = useState(null);
-  const [selectedCut, setSelectedCut] = useState(null);
   const [snapGrid, setSnapGrid] = useState(0);
-  const [dragSelection, setDragSelection] = useState(null);
-  const [fadeInDurationMs, setFadeInDurationMs] = useState(100);
-  const [fadeOutDurationMs, setFadeOutDurationMs] = useState(100);
   const [zoomLevel, setZoomLevel] = useState(1.0);
   const [isLooping, setIsLooping] = useState(false);
-  const [videoExpanded, setVideoExpanded] = useState(true);
-  const [videoWidth, setVideoWidth] = useState(380);
+  const { layout, updateLayout, resetLayout } = useStudioLayout();
+  const [showLayoutControls, setShowLayoutControls] = useState(false);
+  const setVideoWidth = useCallback(value => updateLayout("videoWidth", value), [updateLayout]);
+  const setVideoExpanded = useCallback(value => updateLayout("videoExpanded", value), [updateLayout]);
+  const setMixerWidth = useCallback(value => updateLayout("mixerWidth", value), [updateLayout]);
+  const [trackSearch, setTrackSearch] = useState("");
+  const [modelFilter, setModelFilter] = useState("all");
+  const [compactTracks, setCompactTracks] = useState(false);
+  const [fitFiveTracks, setFitFiveTracks] = useState(true);
+  const [fitTrackHeight, setFitTrackHeight] = useState(68);
+  const [minimizedTracks, setMinimizedTracks] = useState({});
+  const [focusMode, setFocusMode] = useState(true);
+  useEffect(() => {
+    if (isActive && fitFiveTracks) setFocusMode(true);
+  }, [isActive, fitFiveTracks]);
+
+  useEffect(() => {
+    setTrackSearch("");
+    setModelFilter("all");
+  }, [activeProject?.id]);
+
+  useEffect(() => {
+    if (!focusMode) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const exitFocus = (event) => {
+      if (event.key === "Escape") setFocusMode(false);
+    };
+    window.addEventListener("keydown", exitFocus);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", exitFocus);
+    };
+  }, [focusMode]);
+
+  useEffect(() => {
+    if (!isActive) setFocusMode(false);
+  }, [isActive]);
 
   // Inline Track Editing
   const [editingTrackId, setEditingTrackId] = useState(null);
@@ -75,6 +113,20 @@ function AudioStudioTab({ isActive = true }) {
   // Refs
   const videoRef = useRef(null);
   const timelineContainerRef = useRef(null);
+  useEffect(() => {
+    const timeline = timelineContainerRef.current;
+    if (!timeline || !fitFiveTracks || !isActive) return;
+    const resize = () => {
+      const ruler = timeline.querySelector('.studio-timeline-header');
+      const available = timeline.clientHeight - (ruler?.getBoundingClientRect().height || 34) - 2;
+      // Fit up to five lanes without stretching a smaller project into tall rows.
+      setFitTrackHeight(Math.max(68, Math.min(80, Math.floor(available / 5))));
+    };
+    const observer = new ResizeObserver(resize);
+    observer.observe(timeline);
+    resize();
+    return () => observer.disconnect();
+  }, [fitFiveTracks, isActive, activeProject?.id, activeProject?.tracks, trackSearch, modelFilter]);
   const timelineRulerRef = useRef(null);
   const isLoopingRef = useRef(isLooping);
   isLoopingRef.current = isLooping;
@@ -98,8 +150,9 @@ function AudioStudioTab({ isActive = true }) {
     isActiveRef.current = isActive;
   }, [isActive]);
 
+  const decodedDurationRef = useRef(30);
   const getProjectDuration = useCallback(() => {
-    return activeProject?.duration || 30;
+    return activeProject?.duration || decodedDurationRef.current;
   }, [activeProject]);
 
   // -------------------------------------------------------------
@@ -125,6 +178,7 @@ function AudioStudioTab({ isActive = true }) {
     seekTo,
     setTrackPan
   } = useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isActive });
+  useEffect(() => { decodedDurationRef.current = duration; }, [duration]);
 
   const historyHook = useProjectHistory({
     onApplyHistory: (tracks) => onApplyHistoryRef.current?.(tracks),
@@ -168,6 +222,33 @@ function AudioStudioTab({ isActive = true }) {
       syncWebAudioGains(targetTracks);
     };
   }, [updateProjectTracks, syncWebAudioGains]);
+
+  const {
+    selectedCut,
+    setSelectedCut,
+    dragSelection,
+    setDragSelection,
+    fadeInDurationMs,
+    fadeOutDurationMs,
+    applySilenceCut,
+    applyDeleteCut,
+    removeCut,
+    handleTrackMouseDown,
+    handleSelectionFadeHandleMouseDown,
+    handleSelectionEdgeMouseDown,
+    handleFadeHandleMouseDown,
+    handleCutResizeMouseDown,
+  } = useTimelineSelection({
+    activeProject,
+    setActiveProject,
+    activeTool,
+    snapGrid,
+    getProjectDuration,
+    seekTo,
+    updateProjectTracks,
+    syncWebAudioGains,
+    showNotification,
+  });
 
   // -------------------------------------------------------------
   // FETCH PROJECTS & MEDIA LIBRARY
@@ -248,7 +329,7 @@ function AudioStudioTab({ isActive = true }) {
       setSelectedCut(null);
       setHoverTime(null);
     }
-  }, [isActive, pausePlayback]);
+  }, [isActive, pausePlayback, setDragSelection, setSelectedCut]);
 
   // -------------------------------------------------------------
   // GLOBAL KEYBOARD SHORTCUTS
@@ -316,281 +397,6 @@ function AudioStudioTab({ isActive = true }) {
   });
 
   // -------------------------------------------------------------
-  // CUT & SELECTION ACTIONS
-  // -------------------------------------------------------------
-  const applySilenceCut = useCallback(() => {
-    if (!dragSelection || !activeProject) return;
-    const start = Math.min(dragSelection.start, dragSelection.end);
-    const end = Math.max(dragSelection.start, dragSelection.end);
-    if (end - start < 0.05) { setDragSelection(null); return; }
-
-    const newCut = {
-      id: `cut_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      start,
-      end,
-      fade_in_ms: fadeInDurationMs,
-      fade_out_ms: fadeOutDurationMs,
-      cut_type: "silence",
-      deleted: false
-    };
-
-    const updatedTracks = activeProject.tracks.map(t => {
-      if (t.id !== dragSelection.trackId) return t;
-      return { ...t, cuts: [...(t.cuts || []), newCut] };
-    });
-
-    updateProjectTracks(updatedTracks);
-    syncWebAudioGains(updatedTracks);
-    showNotification(`🔇 Applied Silence Cut (${(end - start).toFixed(2)}s)`);
-    setDragSelection(null);
-  }, [dragSelection, activeProject, fadeInDurationMs, fadeOutDurationMs, updateProjectTracks, syncWebAudioGains, showNotification]);
-
-  const applyDeleteCut = useCallback((trackId, start, end) => {
-    if (!activeProject || end - start < 0.05) return;
-    const newCut = {
-      id: `cut_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      start,
-      end,
-      fade_in_ms: fadeInDurationMs,
-      fade_out_ms: fadeOutDurationMs,
-      cut_type: "delete",
-      deleted: true
-    };
-
-    const updatedTracks = activeProject.tracks.map(t => {
-      if (t.id !== trackId) return t;
-      return { ...t, cuts: [...(t.cuts || []), newCut] };
-    });
-
-    updateProjectTracks(updatedTracks);
-    syncWebAudioGains(updatedTracks);
-    showNotification(`✂️ Deleted Audio Segment (${(end - start).toFixed(2)}s)`);
-    setDragSelection(null);
-  }, [activeProject, fadeInDurationMs, fadeOutDurationMs, updateProjectTracks, syncWebAudioGains, showNotification]);
-
-  const removeCut = useCallback((trackId, cutId) => {
-    if (!activeProject) return;
-    const updatedTracks = activeProject.tracks.map(t => {
-      if (t.id !== trackId) return t;
-      return { ...t, cuts: (t.cuts || []).filter(c => c.id !== cutId) };
-    });
-
-    updateProjectTracks(updatedTracks);
-    syncWebAudioGains(updatedTracks);
-    if (selectedCut?.cutId === cutId) setSelectedCut(null);
-    showNotification("🗑️ Restored audio region");
-  }, [activeProject, selectedCut, updateProjectTracks, syncWebAudioGains, showNotification]);
-
-  // Handle Drag Selection on Track Waveform
-  const handleTrackMouseDown = useCallback((e, trackId) => {
-    if (e.target.closest('.group\\/cut') || e.target.closest('button') || e.target.closest('input')) return;
-    const trackLane = e.currentTarget;
-    const rect = trackLane.getBoundingClientRect();
-    const projDur = getProjectDuration();
-    const clickX = e.clientX - rect.left;
-    const startTime = snapToGrid((clickX / rect.width) * projDur, snapGrid);
-
-    if (activeTool === "cut") {
-      seekTo(startTime, activeProject?.tracks);
-      return;
-    }
-
-    setDragSelection({ trackId, start: startTime, end: startTime });
-
-    const onMouseMove = (moveEvent) => {
-      const currentX = moveEvent.clientX - rect.left;
-      const curTime = snapToGrid(Math.max(0, Math.min(projDur, (currentX / rect.width) * projDur)), snapGrid);
-      setDragSelection(prev => (prev ? { ...prev, end: curTime } : null));
-    };
-
-    const onMouseUp = () => {
-      window.removeEventListener("mousemove", onMouseMove);
-      window.removeEventListener("mouseup", onMouseUp);
-      setDragSelection(prev => {
-        if (!prev) return null;
-        if (Math.abs(prev.end - prev.start) < 0.05) {
-          seekTo(prev.start, activeProject?.tracks);
-          return null;
-        }
-        return prev;
-      });
-    };
-
-    window.addEventListener("mousemove", onMouseMove);
-    window.addEventListener("mouseup", onMouseUp);
-  }, [activeTool, snapGrid, getProjectDuration, seekTo, activeProject]);
-
-  // Drag Handles for Selection Box
-  const handleSelectionFadeHandleMouseDown = useCallback((e, fadeType) => {
-    e.stopPropagation();
-    e.preventDefault();
-    if (!dragSelection) return;
-    const trackLane = e.currentTarget.closest('.waveform-lane');
-    if (!trackLane) return;
-    const rect = trackLane.getBoundingClientRect();
-    const projDur = getProjectDuration();
-    const selStart = Math.min(dragSelection.start, dragSelection.end);
-    const selEnd = Math.max(dragSelection.start, dragSelection.end);
-    const selDur = Math.max(0.1, selEnd - selStart);
-
-    const onMouseMove = (moveEvent) => {
-      const mouseX = moveEvent.clientX - rect.left;
-      const mouseTime = Math.max(0, Math.min(projDur, (mouseX / rect.width) * projDur));
-      if (fadeType === 'fade_out') {
-        const deltaSec = Math.max(0.01, Math.min(selDur * 0.48, mouseTime - selStart));
-        setFadeOutDurationMs(Math.round(deltaSec * 1000));
-      } else {
-        const deltaSec = Math.max(0.01, Math.min(selDur * 0.48, selEnd - mouseTime));
-        setFadeInDurationMs(Math.round(deltaSec * 1000));
-      }
-    };
-
-    const onMouseUp = () => {
-      window.removeEventListener("mousemove", onMouseMove);
-      window.removeEventListener("mouseup", onMouseUp);
-    };
-
-    window.addEventListener("mousemove", onMouseMove);
-    window.addEventListener("mouseup", onMouseUp);
-  }, [dragSelection, getProjectDuration]);
-
-  const handleSelectionEdgeMouseDown = useCallback((e, edgeType) => {
-    e.stopPropagation();
-    e.preventDefault();
-    if (!dragSelection) return;
-    const trackLane = e.currentTarget.closest('.waveform-lane');
-    if (!trackLane) return;
-    const rect = trackLane.getBoundingClientRect();
-    const projDur = getProjectDuration();
-
-    const onMouseMove = (moveEvent) => {
-      const mouseX = moveEvent.clientX - rect.left;
-      const mouseTime = snapToGrid(Math.max(0, Math.min(projDur, (mouseX / rect.width) * projDur)), snapGrid);
-      setDragSelection(prev => {
-        if (!prev) return null;
-        return edgeType === 'start' ? { ...prev, start: mouseTime } : { ...prev, end: mouseTime };
-      });
-    };
-
-    const onMouseUp = () => {
-      window.removeEventListener("mousemove", onMouseMove);
-      window.removeEventListener("mouseup", onMouseUp);
-    };
-
-    window.addEventListener("mousemove", onMouseMove);
-    window.addEventListener("mouseup", onMouseUp);
-  }, [dragSelection, getProjectDuration, snapGrid]);
-
-  // Drag Handles for Applied Cuts
-  const handleFadeHandleMouseDown = useCallback((e, trackId, cutId, fadeType) => {
-    e.stopPropagation();
-    e.preventDefault();
-    const track = activeProject?.tracks?.find(t => t.id === trackId);
-    const cut = track?.cuts?.find(c => c.id === cutId);
-    if (!cut) return;
-
-    setSelectedCut({ trackId, cutId });
-    const trackLane = e.currentTarget.closest('.waveform-lane');
-    if (!trackLane) return;
-    const rect = trackLane.getBoundingClientRect();
-    const projDur = getProjectDuration();
-
-    const onMouseMove = (moveEvent) => {
-      const mouseX = moveEvent.clientX - rect.left;
-      const mouseTime = Math.max(0, Math.min(projDur, (mouseX / rect.width) * projDur));
-      const cutDur = Math.max(0.1, cut.end - cut.start);
-
-      let newFadeMs;
-      if (fadeType === 'fade_out') {
-        const deltaSec = Math.max(0.01, Math.min(cutDur * 0.48, mouseTime - cut.start));
-        newFadeMs = Math.round(deltaSec * 1000);
-      } else {
-        const deltaSec = Math.max(0.01, Math.min(cutDur * 0.48, cut.end - mouseTime));
-        newFadeMs = Math.round(deltaSec * 1000);
-      }
-
-      setActiveProject(prev => {
-        if (!prev) return prev;
-        const updated = prev.tracks.map(t => {
-          if (t.id !== trackId) return t;
-          const newCuts = (t.cuts || []).map(c => {
-            if (c.id !== cutId) return c;
-            return { ...c, [fadeType === 'fade_out' ? 'fade_out_ms' : 'fade_in_ms']: newFadeMs };
-          });
-          return { ...t, cuts: newCuts };
-        });
-        return { ...prev, tracks: updated };
-      });
-    };
-
-    const onMouseUp = () => {
-      window.removeEventListener("mousemove", onMouseMove);
-      window.removeEventListener("mouseup", onMouseUp);
-      setActiveProject(latest => {
-        if (latest) {
-          updateProjectTracks(latest.tracks);
-          syncWebAudioGains(latest.tracks);
-        }
-        return latest;
-      });
-    };
-
-    window.addEventListener("mousemove", onMouseMove);
-    window.addEventListener("mouseup", onMouseUp);
-  }, [activeProject, getProjectDuration, updateProjectTracks, syncWebAudioGains]);
-
-  const handleCutResizeMouseDown = useCallback((e, trackId, cutId, handleType) => {
-    e.stopPropagation();
-    e.preventDefault();
-    const track = activeProject?.tracks?.find(t => t.id === trackId);
-    const cut = track?.cuts?.find(c => c.id === cutId);
-    if (!cut) return;
-
-    setSelectedCut({ trackId, cutId });
-    const trackLane = e.currentTarget.closest('.waveform-lane');
-    if (!trackLane) return;
-    const rect = trackLane.getBoundingClientRect();
-    const projDur = getProjectDuration();
-
-    const onMouseMove = (moveEvent) => {
-      const mouseX = moveEvent.clientX - rect.left;
-      const mouseTime = snapToGrid(Math.max(0, Math.min(projDur, (mouseX / rect.width) * projDur)), snapGrid);
-
-      setActiveProject(prev => {
-        if (!prev) return prev;
-        const updated = prev.tracks.map(t => {
-          if (t.id !== trackId) return t;
-          const newCuts = (t.cuts || []).map(c => {
-            if (c.id !== cutId) return c;
-            let newStart = c.start;
-            let newEnd = c.end;
-            if (handleType === 'start') newStart = Math.min(mouseTime, c.end - 0.05);
-            else newEnd = Math.max(mouseTime, c.start + 0.05);
-            return { ...c, start: newStart, end: newEnd };
-          });
-          return { ...t, cuts: newCuts };
-        });
-        return { ...prev, tracks: updated };
-      });
-    };
-
-    const onMouseUp = () => {
-      window.removeEventListener("mousemove", onMouseMove);
-      window.removeEventListener("mouseup", onMouseUp);
-      setActiveProject(latest => {
-        if (latest) {
-          updateProjectTracks(latest.tracks);
-          syncWebAudioGains(latest.tracks);
-        }
-        return latest;
-      });
-    };
-
-    window.addEventListener("mousemove", onMouseMove);
-    window.addEventListener("mouseup", onMouseUp);
-  }, [activeProject, getProjectDuration, snapGrid, updateProjectTracks, syncWebAudioGains]);
-
-  // -------------------------------------------------------------
   // TRACK CONTROLS ACTIONS (Mute, Solo, Volume, Pan, Normalize, Bleed)
   // -------------------------------------------------------------
   const toggleMute = useCallback((trackId) => {
@@ -617,16 +423,25 @@ function AudioStudioTab({ isActive = true }) {
   const handleNormalizeTrack = useCallback(async (trackId) => {
     if (!activeProject) return;
     try {
-      showNotification("🎛️ Normalizing track to EBU R128 (-1.0 dB True-Peak)...");
-      const res = await axios.post(`${BACKEND_URL}/api/project/${activeProject.id}/normalize-track`, { track_id: trackId });
-      const updated = activeProject.tracks.map(t => t.id === trackId ? { ...t, file_path: res.data.file_path, audio_url: res.data.audio_url } : t);
+      pausePlayback();
+      showNotification("🎛️ Normalizing audio peaks to -0.5 dBFS...");
+      // Normalize → persisted project track → refreshed peaks and audio → mixer.
+      const res = await axios.post(`${BACKEND_URL}/api/project/${activeProject.id}/track/${trackId}/normalize`);
+      const normalized = res.data.project?.tracks?.find(t => t.id === trackId);
+      if (!normalized?.audio_url) throw new Error("Normalized track missing from response");
+      if (activeProjectStateRef.current?.id !== activeProject.id) return;
+      const refreshed = { ...normalized, audio_url: `${normalized.audio_url}${normalized.audio_url.includes("?") ? "&" : "?"}v=${res.data.project.updated_at}` };
+      populateTrackPeaks([refreshed]);
+      await loadTrackAudio(refreshed);
+      const currentProject = activeProjectStateRef.current;
+      if (currentProject?.id !== activeProject.id) return;
+      const updated = currentProject.tracks.map(t => t.id === trackId ? { ...t, peaks: refreshed.peaks, audio_url: refreshed.audio_url } : t);
       updateProjectTracks(updated);
-      await loadTrackAudio(updated.find(t => t.id === trackId));
       showNotification("✅ Track volume normalized");
     } catch (_err) {
       showNotification("❌ Failed to normalize track");
     }
-  }, [activeProject, showNotification, updateProjectTracks, loadTrackAudio]);
+  }, [activeProject, showNotification, updateProjectTracks, loadTrackAudio, pausePlayback, populateTrackPeaks]);
 
   const handleScanBleed = useCallback(async (trackId) => {
     if (!activeProject) return;
@@ -838,8 +653,15 @@ function AudioStudioTab({ isActive = true }) {
   // -------------------------------------------------------------
   // RENDER MAIN WORKSPACE
   // -------------------------------------------------------------
+  const tracks = activeProject?.tracks || [];
+  const models = [...new Set(tracks.map(track => track.model || "Source"))];
+  const visibleTracks = tracks.filter(track =>
+    (modelFilter === "all" || (track.model || "Source") === modelFilter) &&
+    [track.name, track.model, track.stem_type].filter(Boolean).join(" ").toLowerCase().includes(trackSearch.trim().toLowerCase())
+  );
+
   return (
-    <div className="flex flex-col h-full bg-[#050811] text-gray-100 overflow-hidden font-sans select-none">
+    <div className={`studio-workspace ${compactTracks ? "studio-compact" : ""} ${fitFiveTracks ? "studio-fit-five" : ""} ${focusMode ? "studio-focus" : ""} flex flex-col text-gray-100 overflow-hidden font-sans`} style={{ "--studio-mixer-width": `${layout.mixerWidth}px`, "--studio-track-height": `${layout.trackHeight}px`, "--studio-fit-track-height": `${fitTrackHeight}px`, "--studio-workspace-height": `${layout.workspaceHeight}px`, "--studio-min-track-height": layout.mixerWidth < 280 ? "168px" : compactTracks ? "128px" : "144px" }}>
       {/* Notifications Banner */}
       {notificationMsg && (
         <div className="absolute top-12 left-1/2 -translate-x-1/2 z-50 bg-[#0c162d]/95 border border-blue-500/80 text-blue-200 px-4 py-2 rounded-xl text-xs font-semibold shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-top-2 duration-150">
@@ -865,6 +687,8 @@ function AudioStudioTab({ isActive = true }) {
         renderProgress={renderProgress}
         handleExportMix={handleExportMix}
         handleRemuxVideo={handleRemuxVideo}
+        passRunning={passRunning}
+        onBatchExports={() => setShowBatchExports(true)}
       />
 
       {/* Transport Controls Bar */}
@@ -890,30 +714,53 @@ function AudioStudioTab({ isActive = true }) {
         isActive={isActive}
       />
 
+      <StudioToolbar
+        activeProject={activeProject}
+        tracks={tracks}
+        models={models}
+        trackSearch={trackSearch}
+        setTrackSearch={setTrackSearch}
+        modelFilter={modelFilter}
+        setModelFilter={setModelFilter}
+        showLayoutControls={showLayoutControls}
+        setShowLayoutControls={setShowLayoutControls}
+        fitFiveTracks={fitFiveTracks}
+        setFitFiveTracks={setFitFiveTracks}
+        compactTracks={compactTracks}
+        setCompactTracks={setCompactTracks}
+        focusMode={focusMode}
+        setFocusMode={setFocusMode}
+        layout={layout}
+        updateLayout={updateLayout}
+        resetLayout={resetLayout}
+      />
+
       {/* Center Studio Workspace */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="studio-center flex-1 flex overflow-hidden min-h-0">
         {/* Left Synchronized Video Player Panel */}
         <VideoPlayerPanel
           videoFile={activeProject?.video_file}
           videoRef={videoRef}
-          videoExpanded={videoExpanded}
+          videoExpanded={layout.videoExpanded}
           setVideoExpanded={setVideoExpanded}
-          videoWidth={videoWidth}
+          videoWidth={layout.videoWidth}
+          videoHeight={layout.videoHeight}
           setVideoWidth={setVideoWidth}
           isPlayingRef={isPlayingRef}
         />
 
         {/* Multi-Track Timeline */}
-        <div ref={timelineContainerRef} className="flex-1 flex flex-col overflow-x-auto overflow-y-auto bg-[#040714]">
+        <div ref={timelineContainerRef} className="studio-timeline flex-1 min-w-0 flex flex-col overflow-auto">
           {activeProject && (
             <div
               className="flex flex-col min-w-full"
               style={{ width: `${Math.max(100, zoomLevel * 100)}%` }}
             >
               {/* Timeline Header Row with Ruler */}
-              <div className="flex border-b border-gray-800 shrink-0 sticky top-0 z-30 bg-[#080d1a]">
-                <div className="w-56 bg-[#080d1a] border-r border-gray-800 px-3 py-1.5 flex items-center justify-between text-xs font-bold text-gray-400 shrink-0">
-                  <span>STEM TRACKS ({activeProject.tracks?.length || 0})</span>
+              <div className="studio-timeline-header flex border-b border-gray-800 shrink-0 sticky top-0 z-30 bg-[#080d1a]">
+                <div className="studio-mixer-heading w-56 border-r border-gray-800 px-3 py-1.5 flex items-center justify-between text-xs font-bold text-gray-400 shrink-0">
+                  <span>MIXER</span><span>{visibleTracks.length} / {tracks.length}</span>
+                  <PanelResizeHandle label="Resize mixer panel" value={layout.mixerWidth} min={240} max={420} onChange={setMixerWidth} />
                 </div>
                 <div className="flex-1 overflow-hidden">
                   <TimelineRuler
@@ -931,12 +778,16 @@ function AudioStudioTab({ isActive = true }) {
               </div>
 
               {/* Stem Track Lanes */}
-              {activeProject.tracks && activeProject.tracks.length > 0 ? (
-                activeProject.tracks.map((track) => (
-                  <div key={track.id} className="flex border-b border-gray-800/80 min-h-[112px]">
+              {visibleTracks.length > 0 ? (
+                visibleTracks.map((track) => (
+                  <div key={track.id} className={`studio-track flex border-b border-gray-800/80 ${track.muted ? "studio-track-muted" : ""} ${minimizedTracks[`${activeProject.id}:${track.id}`] ? "studio-track-minimized" : ""}`} style={{ "--track-color": track.color || "#3b82f6" }}>
                     {/* Left Track Controls */}
-                    <TrackControls
+                    <TrackLaneControls
+                      condensed={fitFiveTracks}
+                      collapsed={!!minimizedTracks[`${activeProject.id}:${track.id}`]}
+                      onToggleCollapsed={() => setMinimizedTracks(previous => ({ ...previous, [`${activeProject.id}:${track.id}`]: !previous[`${activeProject.id}:${track.id}`] }))}
                       track={track}
+                      isActive={isActive}
                       editingTrackId={editingTrackId}
                       setEditingTrackId={setEditingTrackId}
                       editingName={editingName}
@@ -945,7 +796,10 @@ function AudioStudioTab({ isActive = true }) {
                       toggleMute={toggleMute}
                       toggleSolo={toggleSolo}
                       setTrackVolume={setTrackVolume}
-                      setTrackPan={setTrackPan}
+                      setTrackPan={(id, pan) => {
+                        setTrackPan(id, pan);
+                        updateProjectTracks(activeProject.tracks.map(item => item.id === id ? { ...item, pan } : item));
+                      }}
                       handleNormalizeTrack={handleNormalizeTrack}
                       handleScanBleed={handleScanBleed}
                       handleDeleteTrack={handleDeleteTrack}
@@ -977,17 +831,20 @@ function AudioStudioTab({ isActive = true }) {
                 ))
               ) : (
                 <div className="flex-1 flex flex-col items-center justify-center p-12 text-gray-500 space-y-3">
-                  <p className="text-sm">No audio stem tracks in this project yet.</p>
+                  <p className="text-sm">{tracks.length ? "No stems match your filters." : "No audio stem tracks in this project yet."}</p>
+                  {tracks.length ? <button className="studio-reset" onClick={() => { setTrackSearch(""); setModelFilter("all"); }}>Clear filters</button> :
                   <button
                     onClick={() => setShowPassModal(true)}
                     className="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold rounded-xl shadow-lg transition"
                   >
                     🚀 Run First AI Separation Pass
                   </button>
+                  }
                 </div>
               )}
             </div>
           )}
+          {!activeProject && <div className="studio-empty"><div className="studio-empty-icon"><Layers size={30} /></div><span className="studio-eyebrow">YOUR AUDIO, LAYER BY LAYER</span><h2>A better mix starts here.</h2><p>Create a project, stack separation passes, and shape each stem in one timeline.</p><button onClick={() => setShowCreateModal(true)}><Plus size={16} /> Create a project</button><span className="studio-empty-note">Demucs · Spleeter · Roformer · TIGER</span></div>}
         </div>
       </div>
 
@@ -996,11 +853,17 @@ function AudioStudioTab({ isActive = true }) {
         zoomLevel={zoomLevel}
         timelineContainerRef={timelineContainerRef}
       />
+      <div className="studio-status"><span>{passRunning ? "Separation in progress…" : isRendering ? "Rendering mix…" : activeProject ? `${tracks.filter(track => !track.muted).length} unmuted · ${tracks.filter(track => track.solo).length} solo` : "Ready for your first project"}</span><span>Space: play / pause · V: select · C: split · Z: silence</span></div>
 
       {/* Modals */}
-      <CreateProjectModal
-        show={showCreateModal}
-        onClose={() => setShowCreateModal(false)}
+      <StudioModals
+        showBatchExports={showBatchExports}
+        setShowBatchExports={setShowBatchExports}
+        isActive={isActive}
+        activeProject={activeProject}
+        projects={projects}
+        showCreateModal={showCreateModal}
+        setShowCreateModal={setShowCreateModal}
         newProjName={newProjName}
         setNewProjName={setNewProjName}
         newProjFile={newProjFile}
@@ -1012,11 +875,8 @@ function AudioStudioTab({ isActive = true }) {
         setCreateDuration={setCreateDuration}
         handleCreateProject={handleCreateProject}
         loading={loading}
-      />
-
-      <SeparationPassModal
-        show={showPassModal}
-        onClose={() => setShowPassModal(false)}
+        showPassModal={showPassModal}
+        setShowPassModal={setShowPassModal}
         passName={passName}
         setPassName={setPassName}
         passModel={passModel}
@@ -1033,23 +893,16 @@ function AudioStudioTab({ isActive = true }) {
         setPassSpleeterStems={setPassSpleeterStems}
         handleRunPass={handleRunPass}
         passRunning={passRunning}
-      />
-
-      <ImportTrackModal
-        show={showImportModal}
-        onClose={() => setShowImportModal(false)}
+        showImportModal={showImportModal}
+        setShowImportModal={setShowImportModal}
         importFile={importFile}
         setImportFile={setImportFile}
         importTrackName={importTrackName}
         setImportTrackName={setImportTrackName}
         handleImportTrack={handleImportTrack}
-        loading={loading}
-      />
-
-      <ExportPreviewModal
-        show={showExportPreviewModal}
-        onClose={() => setShowExportPreviewModal(false)}
-        data={exportPreviewData}
+        showExportPreviewModal={showExportPreviewModal}
+        setShowExportPreviewModal={setShowExportPreviewModal}
+        exportPreviewData={exportPreviewData}
       />
     </div>
   );

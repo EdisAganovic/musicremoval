@@ -12,6 +12,7 @@ from typing import List
 from config import (
     tasks, get_full_library, save_to_library,
     get_file_metadata_cached, save_metadata_cache,
+    compute_file_sha512,
     METADATA_CACHE_FILE, LIBRARY_FILE, metadata_cache,
     safe_remove, is_path_within_allowed_roots, log_console
 )
@@ -145,6 +146,48 @@ async def get_library(force: bool = False):
             if abs_norm in existing_files or abs_norm in active_task_files:
                 continue
 
+            # Compute or lookup SHA-512 content hash
+            file_sha512 = compute_file_sha512(abs_norm)
+
+            # Check if this file matches an existing library entry whose path was broken by user rename
+            matched_existing_item = None
+            if file_sha512:
+                for item in library:
+                    if not isinstance(item, dict) or item.get("sha512") != file_sha512:
+                        continue
+                    # Only relink entries whose file is gone; a live file with the
+                    # same hash is a copy, not a rename.
+                    item_files = item.get("result_files") or []
+                    item_path = item_files[0] if item_files else None
+                    if item_path and os.path.exists(item_path):
+                        continue
+                    matched_existing_item = item
+                    break
+
+            if matched_existing_item:
+                # Re-link the existing entry with the new path and filename
+                old_task_id = matched_existing_item.get("task_id")
+                new_task_id = hashlib.md5(abs_norm.encode()).hexdigest()
+                
+                matched_existing_item["task_id"] = new_task_id
+                matched_existing_item["result_files"] = [abs_norm]
+                matched_existing_item["filename"] = filename
+                matched_existing_item["status"] = "completed"
+                matched_existing_item["progress"] = 100
+                matched_existing_item["current_step"] = "Finished"
+                
+                # Update task references if old task was in memory
+                if old_task_id in tasks:
+                    old_t = tasks.pop(old_task_id)
+                    old_t["task_id"] = new_task_id
+                    old_t["result_files"] = [abs_norm]
+                    tasks[new_task_id] = old_t
+
+                existing_files.add(abs_norm)
+                existing_ids.add(new_task_id)
+                new_items_added += 1
+                continue
+
             task_id = hashlib.md5(abs_norm.encode()).hexdigest()
             if task_id in existing_ids:
                 continue
@@ -166,6 +209,7 @@ async def get_library(force: bool = False):
                 "current_step": "Finished",
                 "result_files": [abs_norm],
                 "metadata": metadata,
+                "sha512": file_sha512,
                 "url": "",
                 "filename": filename,
                 "created_at": file_mtime
@@ -598,6 +642,8 @@ async def rename_file(payload: dict):
         target_item["task_id"] = new_task_id
         target_item["result_files"] = [new_path]
         target_item["filename"] = os.path.basename(new_path)
+        if not target_item.get("sha512"):
+            target_item["sha512"] = compute_file_sha512(new_path)
 
         # Update library.json
         if os.path.exists(LIBRARY_FILE):
@@ -635,3 +681,50 @@ async def rename_file(payload: dict):
     except Exception as e:
         print(f"Rename error: {e}")
         raise HTTPException(status_code=500, detail=f"Failed to rename file: {str(e)}")
+
+
+@router.get("/file-metadata")
+async def get_file_metadata_endpoint(path: str):
+    """
+    Returns metadata (duration, resolution, codecs, etc.) for a specific file path.
+    """
+    if not path:
+        raise HTTPException(status_code=400, detail="Path parameter is required")
+
+    import urllib.parse
+    raw_path = path.strip().strip('"').strip("'")
+    if raw_path.startswith("file:///"):
+        raw_path = raw_path[8:]
+    elif raw_path.startswith("file://"):
+        raw_path = raw_path[7:]
+
+    candidates = [raw_path]
+    try:
+        unquoted = urllib.parse.unquote(raw_path)
+        if unquoted != raw_path:
+            candidates.append(unquoted)
+    except Exception:
+        pass
+
+    clean_path = None
+    project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+
+    for cand in candidates:
+        cand_abs = os.path.abspath(os.path.normpath(cand))
+        if os.path.isfile(cand_abs):
+            clean_path = cand_abs
+            break
+        rel_cand = os.path.abspath(os.path.join(project_root, cand))
+        if os.path.isfile(rel_cand):
+            clean_path = rel_cand
+            break
+
+    if not clean_path:
+        raise HTTPException(status_code=404, detail="File not found")
+
+    if not is_path_within_allowed_roots(clean_path, ALLOWED_ROOTS + [os.path.abspath(".")]):
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    meta = get_file_metadata_cached(clean_path)
+    return {"path": clean_path, "metadata": meta}
+

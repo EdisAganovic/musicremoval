@@ -53,13 +53,13 @@ export function MinimapScrollbar({
   return (
     <div
       onMouseDown={handleScrollbarMouseDown}
-      className="h-3 bg-[#060a14] border-t border-gray-800/80 relative cursor-pointer select-none px-56"
+      className="studio-minimap h-3 bg-[#060a14] border-t border-gray-800/80 relative cursor-pointer select-none px-56"
     >
       <div
         onMouseDown={handleThumbMouseDown}
         style={{
           width: `${thumbWidthPct}%`,
-          left: `calc(14rem + 0px)`
+          left: 'var(--studio-mixer-width)'
         }}
         className="h-full bg-blue-600/40 hover:bg-blue-500/60 rounded-full border border-blue-400/40 cursor-grab active:cursor-grabbing transition-colors"
         title="Drag to scroll timeline view"

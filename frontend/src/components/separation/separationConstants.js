@@ -1,0 +1,71 @@
+import React from "react";
+
+export const TIGER_TARGETS = [
+  { id: "dialogue_sfx", name: "🎬 Dialogue + SFX (No Music)", desc: "Clean dialogue with 100% cartoon Foley & sound effects" },
+  { id: "dialogue", name: "🗣️ Dialogue Only", desc: "Pure speech isolation (ideal for voiceovers / dubbing)" },
+  { id: "sfx", name: "💥 SFX / Foley Only", desc: "Pure cartoon sound effects, hits & atmosphere (no speech or music)" },
+  { id: "music", name: "🎼 Music Only", desc: "Isolates only the background musical score" }
+];
+
+export const ROFORMER_MODELS = [
+  {
+    id: "mel_band_roformer_crowd_aufr33_viperx_sdr_8.7144.ckpt",
+    name: "🎬 Mel-Band Roformer Crowd & BGM",
+    desc: "Best for Cartoons, Anime & Movies (Preserves Speech, Shouts & Foley)",
+    badge: "Recommended"
+  },
+  {
+    id: "mel_band_roformer_kim_ft_unwa.ckpt",
+    name: "🎤 Mel-Band Roformer Vocals (Kim)",
+    desc: "Standard Song Vocal Extraction (Cleanest isolated vocals in modern music)",
+    badge: "Kim FT"
+  },
+  {
+    id: "model_mel_band_roformer_ep_3005_sdr_11.4360.ckpt",
+    name: "💎 Mel-Band Roformer Vocals (ViperX)",
+    desc: "High-Fidelity Music Vocal Isolation (Minimal artifacts, rich high-end)",
+    badge: "SDR 11.43"
+  },
+  {
+    id: "model_bs_roformer_ep_317_sdr_12.9755.ckpt",
+    name: "⚡ BS-Roformer Vocals (ViperX)",
+    desc: "Bit-Stream Roformer (Top-tier SDR benchmark score for clean vocals)",
+    badge: "SDR 12.97"
+  },
+  {
+    id: "melband_roformer_instvoc_duality_v1.ckpt",
+    name: "🎥 Mel-Band Roformer InstVoc Duality (Kim)",
+    desc: "Specialized Film Model (High SDR for Music vs SFX+Dialogue)",
+    badge: "Film SFX HQ"
+  },
+  {
+    id: "MDX23C-8KFFT-InstVoc_HQ.ckpt",
+    name: "🎨 MDX23C InstVoc HQ",
+    desc: "Gentle Cartoon Mode (Preserves Musical/Synth Sound Effects)",
+    badge: "Cartoon SFX"
+  },
+  {
+    id: "mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt",
+    name: "🎼 Mel-Band Roformer Karaoke",
+    desc: "Heavy Score Stripper (Action Movies & Loud Soundtracks)",
+    badge: "High SDR"
+  },
+  {
+    id: "dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt",
+    name: "🏛️ Mel-Band Roformer De-Reverb",
+    desc: "Studio Clean Dialogue (Strips Room Reverb & Hall Echo)",
+    badge: "De-Echo"
+  },
+  {
+    id: "denoise_mel_band_roformer_aufr33_sdr_27.9959.ckpt",
+    name: "✨ Mel-Band Roformer Denoise & Clean",
+    desc: "Removes Background Noise & Hiss while keeping Dialogue intact",
+    badge: "Denoise"
+  },
+  {
+    id: "mel_band_roformer_bleed_suppressor_v1.ckpt",
+    name: "🧹 Mel-Band Roformer Bleed Suppressor",
+    desc: "Cleans High-Frequency Bleed from Vintage / Noisy Audio",
+    badge: "Clean Bleed"
+  }
+];

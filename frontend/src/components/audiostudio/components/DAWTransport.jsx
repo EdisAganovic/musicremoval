@@ -37,7 +37,7 @@ export function DAWTransport({
   isActive = true
 }) {
   return (
-    <div className="px-5 py-2 bg-[#0d1326] border-b border-gray-800/80 flex flex-wrap items-center justify-between gap-4 select-none">
+    <div className="studio-transport px-5 py-2 flex flex-wrap items-center justify-between gap-4 select-none">
       {/* Left: Transport Controls & Time Display */}
       <div className="flex items-center gap-3">
         {/* Play / Pause */}
@@ -55,8 +55,11 @@ export function DAWTransport({
               : "bg-blue-600 hover:bg-blue-500 shadow-blue-600/30"
           }`}
           title="Play / Pause (Spacebar)"
+          aria-label={isPlaying ? "Pause" : "Play"}
+          disabled={!activeTracks.length}
         >
           {isPlaying ? <Pause className="w-4 h-4 fill-white" /> : <Play className="w-4 h-4 fill-white translate-x-0.5" />}
+          <span>{isPlaying ? "Pause" : "Play"}</span>
         </button>
 
         {/* Stop */}
@@ -64,8 +67,10 @@ export function DAWTransport({
           onClick={stopPlayback}
           className="p-2 bg-[#172038] hover:bg-gray-800 text-gray-300 hover:text-white rounded-xl transition border border-gray-700/60"
           title="Stop & Reset to Start (0:00)"
+          aria-label="Stop"
         >
           <Square className="w-4 h-4" />
+          <span>Stop</span>
         </button>
 
         {/* Loop Toggle */}
@@ -77,12 +82,13 @@ export function DAWTransport({
               : "bg-[#172038] text-gray-400 hover:text-white border-gray-700/60"
           }`}
           title="Toggle Timeline Loop Playback"
+          aria-pressed={isLooping}
         >
           <RotateCcw className="w-4 h-4" />
         </button>
 
         {/* Digital Timecode Display */}
-        <div className="bg-black/70 border border-gray-800 px-3 py-1.5 rounded-xl font-mono flex items-center gap-1.5 shadow-inner">
+        <div className="studio-transport-control bg-black/70 border border-gray-800 px-3 py-1.5 rounded-xl font-mono flex items-center gap-1.5 shadow-inner">
           <span className="text-blue-400 font-bold text-sm tracking-wider">
             {formatTime(currentTime)}
           </span>
@@ -96,7 +102,7 @@ export function DAWTransport({
       {/* Center: Tools, Snap Grid & Zoom */}
       <div className="flex items-center gap-3">
         {/* Tool Mode Buttons */}
-        <div className="flex items-center bg-[#172038] p-0.5 rounded-xl border border-gray-700/60">
+        <div className="studio-transport-control studio-tool-group flex items-center bg-[#172038] p-0.5 rounded-xl border border-gray-700/60">
           <button
             onClick={() => setActiveTool("select")}
             className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 transition ${
@@ -105,6 +111,7 @@ export function DAWTransport({
                 : "text-gray-400 hover:text-white"
             }`}
             title="Range Selection Tool (V)"
+            aria-pressed={activeTool === "select"}
           >
             <MousePointer className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Select</span>
@@ -117,6 +124,7 @@ export function DAWTransport({
                 : "text-gray-400 hover:text-white"
             }`}
             title="Razor Split Tool (C)"
+            aria-pressed={activeTool === "cut"}
           >
             <Scissors className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Split</span>
@@ -129,6 +137,7 @@ export function DAWTransport({
                 : "text-gray-400 hover:text-white"
             }`}
             title="Silence Region Tool (Z)"
+            aria-pressed={activeTool === "silence"}
           >
             <VolumeX className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Silence</span>
@@ -136,7 +145,7 @@ export function DAWTransport({
         </div>
 
         {/* Snap Grid */}
-        <div className="flex items-center gap-1.5 bg-[#172038] px-2.5 py-1 rounded-xl border border-gray-700/60 text-xs">
+        <div className="studio-transport-control studio-snap-control flex items-center gap-1.5 bg-[#172038] px-2.5 py-1 rounded-xl border border-gray-700/60 text-xs">
           <Magnet className="w-3.5 h-3.5 text-gray-400" />
           <select
             value={snapGrid}
@@ -152,7 +161,7 @@ export function DAWTransport({
         </div>
 
         {/* Timeline Zoom */}
-        <div className="flex items-center gap-1 bg-[#172038] px-1.5 py-0.5 rounded-xl border border-gray-700/60">
+        <div className="studio-transport-control studio-zoom-control flex items-center gap-1 bg-[#172038] px-1.5 py-0.5 rounded-xl border border-gray-700/60">
           <button
             onClick={() => setZoomLevel(prev => Math.max(1.0, prev - 0.5))}
             className="p-1 text-gray-400 hover:text-white rounded hover:bg-white/5 transition"
@@ -176,10 +185,12 @@ export function DAWTransport({
       {/* Right: Master Volume & Stereo VU Meter */}
       <div className="flex items-center gap-3">
         {/* Master Volume */}
-        <div className="flex items-center gap-2 bg-[#172038] px-2.5 py-1 rounded-xl border border-gray-700/60">
+        <div className="studio-transport-control flex items-center gap-2 bg-[#172038] px-2.5 py-1 rounded-xl border border-gray-700/60">
           <Volume2 className="w-3.5 h-3.5 text-gray-400" />
+          <span className="text-[10px] text-gray-400">Master</span>
           <input
             type="range"
+            aria-label="Master volume"
             min="0"
             max="1.5"
             step="0.05"

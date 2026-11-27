@@ -585,7 +585,7 @@ class TIGER(nn.Module):
         self.band_width += [bandwidth_2k] * 2
         self.band_width.append(self.enc_dim - np.sum(self.band_width))
         self.nband = len(self.band_width)
-        print(self.band_width)
+        # print(self.band_width)
 
         self.BN = nn.ModuleList([])
         for i in range(self.nband):
@@ -832,43 +832,54 @@ class TIGERDNR(BaseModel):
         skip_idx = ignore + target - hop
         zero_pad = torch.zeros(batch_mixture.shape[0], batch_mixture.shape[1], session).type(batch_mixture.dtype).to(batch_mixture.device)
         num_session = (batch_mixture_pad.shape[-1] - session) // hop + 2
-        all_target = torch.zeros(batch_mixture_pad.shape[0], n_tracks, batch_mixture_pad.shape[1], batch_mixture_pad.shape[2]).to(batch_mixture_pad.device)
-        all_input = []
-        all_segment_length = []
-
-        for i in range(num_session):
-            this_input = batch_mixture_pad[:,:,i*hop:i*hop+session]
-            segment_length = this_input.shape[-1]
-            if segment_length < session:
-                this_input = torch.cat([this_input, zero_pad[:,:,:session-segment_length]], -1)
-            all_input.append(this_input)
-            all_segment_length.append(segment_length)
-
-        all_input = torch.cat(all_input, 0)
-        num_batch = num_session // batch_size
-        if num_session % batch_size > 0:
-            num_batch += 1
+        all_target = torch.zeros(
+            batch_mixture_pad.shape[0], n_tracks,
+            batch_mixture_pad.shape[1], batch_mixture_pad.shape[2],
+            device=batch_mixture_pad.device,
+        )
+        # On-the-fly batch processing to eliminate huge VRAM overhead for long audio
+        num_batch = (num_session + batch_size - 1) // batch_size
 
         from tqdm import tqdm
         with tqdm(total=num_batch, desc=f"TIGER-DnR [{pass_name}]", unit="batch", leave=True) as pbar:
-            for i in range(num_batch):
-                this_input = all_input[i*batch_size:(i+1)*batch_size]
+            for b_idx in range(num_batch):
+                start_session_idx = b_idx * batch_size
+                end_session_idx = min(start_session_idx + batch_size, num_session)
+                
+                batch_chunks = []
+                batch_segment_lengths = []
+                for s_i in range(start_session_idx, end_session_idx):
+                    ch = batch_mixture_pad[:, :, s_i * hop : s_i * hop + session]
+                    seg_len = ch.shape[-1]
+                    if seg_len < session:
+                        ch = torch.cat([ch, zero_pad[:, :, :session - seg_len]], -1)
+                    batch_chunks.append(ch)
+                    batch_segment_lengths.append(seg_len)
+
+                this_input = torch.cat(batch_chunks, 0)
                 actual_batch_size = this_input.shape[0]
+
                 with torch.no_grad():
                     est_target = model(this_input)
                     est_target = est_target.unsqueeze(2)
-                    
-                for j in range(actual_batch_size):
-                    this_est_target = est_target[j,:,:,:all_segment_length[i*batch_size+j]][:,:,ignore:ignore+target].unsqueeze(0)
-                    all_target[:,:,:,ignore+(i*batch_size+j)*hop:ignore+(i*batch_size+j)*hop+target] += this_est_target # [batch, ntrack, nch, T]
 
+                for j in range(actual_batch_size):
+                    s_i = start_session_idx + j
+                    this_est_target = est_target[j, :, :, :batch_segment_lengths[j]][:, :, ignore:ignore+target].unsqueeze(0)
+                    all_target[:, :, :, ignore + s_i * hop : ignore + s_i * hop + target] += this_est_target
+
+                del this_input, est_target, batch_chunks
                 pbar.update(1)
+
                 if progress_callback and num_batch > 0:
-                    pct = (pass_idx + (i + 1) / num_batch) / total_passes
+                    pct = (pass_idx + (b_idx + 1) / num_batch) / total_passes
                     overall_progress = int(30 + pct * 60)
-                    progress_callback(f"TIGER-DnR: {pass_name} ({i+1}/{num_batch})", overall_progress)
+                    progress_callback(f"TIGER-DnR: {pass_name} ({b_idx+1}/{num_batch})", overall_progress)
 
         all_target = all_target[:,:,:,skip_idx:skip_idx+batch_length].contiguous() / tr_ratio
+
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
         return all_target.squeeze(0)
     

@@ -3,6 +3,7 @@ import sys
 import json
 import subprocess
 import time
+import math
 import shutil
 import asyncio
 import importlib.metadata
@@ -276,3 +277,144 @@ async def get_deno_info():
         return {"available": False, "version": "Not installed"}
 
     return await asyncio.to_thread(check_deno)
+
+
+@router.get("/gpu-config")
+async def get_gpu_configuration():
+    """Returns NVIDIA GPU hardware configuration and current per-GPU batch sizes."""
+    from modules.module_cuda import get_nvidia_config
+    from services.gpu_workload_stats import recommend_gpu_split
+    config = get_nvidia_config()
+    config["load_recommendations"] = recommend_gpu_split(config.get("devices", []))
+    return config
+
+
+@router.get("/gpu-workload-stats")
+async def gpu_workload_stats():
+    from services.gpu_workload_stats import get_gpu_workload_stats
+    return get_gpu_workload_stats()
+
+
+@router.post("/gpu-config")
+async def update_gpu_configuration(payload: dict):
+    """
+    Live updates batch size for a GPU device.
+    Example payload: {"device_str": "cuda:1", "batch_size": 4}
+    """
+    if "load_split" in payload:
+        from modules.module_cuda import set_gpu_load_split
+        try:
+            cfg = set_gpu_load_split(payload["load_split"])
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"status": "ok", "config": cfg}
+    device_str = payload.get("device_str")
+    batch_size = payload.get("batch_size")
+    if not device_str or batch_size is None:
+        raise HTTPException(status_code=400, detail="device_str and batch_size are required")
+
+    try:
+        bs = int(batch_size)
+        if bs < 1:
+            raise ValueError()
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail="batch_size must be a positive integer")
+
+    model_id = payload.get("model_id")
+    if model_id is not None:
+        from services.gpu_benchmark import VALID_BENCHMARK_MODELS
+        if model_id not in VALID_BENCHMARK_MODELS:
+            raise HTTPException(status_code=400, detail=f"Invalid model_id: {model_id}")
+
+    from modules.module_cuda import set_gpu_batch_size
+    cfg = set_gpu_batch_size(device_str, bs, model_id=model_id)
+    return {"status": "ok", "config": cfg}
+
+
+
+
+@router.post("/gpu-benchmark")
+async def start_gpu_benchmark(payload: dict = None):
+    """Starts background benchmark to find fastest batch sizes and workload split."""
+    payload = payload or {}
+    model_id = payload.get("model_id") or "tiger"
+
+    from services.gpu_benchmark import VALID_BENCHMARK_MODELS
+    if model_id not in VALID_BENCHMARK_MODELS:
+        raise HTTPException(status_code=400, detail=f"Invalid model_id: {model_id}")
+
+    try:
+        duration = float(payload.get("duration", 20.0))
+        if not math.isfinite(duration) or duration < 0:
+            raise ValueError()
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail="duration must be a non-negative number")
+
+    apply_results = bool(payload.get("apply_results", True))
+    source_file = payload.get("source_file")
+
+    from services.gpu_benchmark import start_async_benchmark, get_benchmark_status
+    status = get_benchmark_status()
+    if status.get("running"):
+        return {"status": "already_running", "benchmark": status}
+
+    started = start_async_benchmark(
+        source_file=source_file,
+        test_duration=duration,
+        apply_results=apply_results,
+        model_id=model_id
+    )
+    return {"status": "started" if started else "busy", "benchmark": get_benchmark_status()}
+
+
+@router.get("/gpu-benchmark")
+async def get_gpu_benchmark_status():
+    """Polls real-time progress and results of GPU benchmark."""
+    from services.gpu_benchmark import get_benchmark_status
+    return get_benchmark_status()
+
+
+@router.post("/gpu-benchmark/apply")
+async def apply_gpu_benchmark(payload: dict = None):
+    """Applies the latest benchmark results for the selected model to data/nvidia.json."""
+    payload = payload or {}
+    model_id = payload.get("model_id")
+
+    from services.gpu_benchmark import VALID_BENCHMARK_MODELS, get_benchmark_status, apply_benchmark_settings
+    from modules.module_cuda import get_nvidia_config
+
+    cfg = get_nvidia_config()
+    history = cfg.get("benchmark_history", {})
+
+    target_result = None
+    target_model_id = None
+
+    if model_id:
+        if model_id not in VALID_BENCHMARK_MODELS:
+            raise HTTPException(status_code=400, detail=f"Invalid model_id: {model_id}")
+        model_history = history.get(model_id, [])
+        if not model_history:
+            raise HTTPException(status_code=400, detail=f"No benchmark results available to apply for model {model_id}")
+        target_result = model_history[0]
+        target_model_id = model_id
+    else:
+        status = get_benchmark_status()
+        current_results = status.get("results")
+        if current_results and current_results.get("device_results"):
+            target_result = current_results
+            target_model_id = current_results.get("model_id") or "tiger"
+        elif history.get("tiger"):
+            target_result = history["tiger"][0]
+            target_model_id = "tiger"
+        elif history:
+            for m, hist in history.items():
+                if hist:
+                    target_result = hist[0]
+                    target_model_id = m
+                    break
+
+    if not target_result or not target_result.get("device_results"):
+        raise HTTPException(status_code=400, detail="No benchmark results available to apply")
+
+    apply_benchmark_settings(target_result, model_id=target_model_id)
+    return {"status": "applied", "config": get_nvidia_config(), "model_id": target_model_id}

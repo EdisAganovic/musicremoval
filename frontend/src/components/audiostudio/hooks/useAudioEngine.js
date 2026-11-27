@@ -1,7 +1,8 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import axios from "axios";
 import { BACKEND_URL } from "../../../config";
-import { makeHannCurve, calcVuLevel, generatePeaks } from "../utils/audioMath";
+import { makeHannCurve, generatePeaks } from "../utils/audioMath";
+import { SILENT_LEVELS, readStereoLevels } from "../utils/channelLevels";
 
 export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isActive = true }) {
   const [isPlaying, setIsPlaying] = useState(false);
@@ -19,7 +20,8 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
   const masterGainNode = useRef(null);
   const analyserL = useRef(null);
   const analyserR = useRef(null);
-  const vuLevelsRef = useRef({ l: 0, r: 0 });
+  const vuLevelsRef = useRef(SILENT_LEVELS);
+  const lastMeterUpdateRef = useRef(0);
 
   const startTimeRef = useRef(0);
   const pauseOffsetRef = useRef(0);
@@ -38,15 +40,17 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
       audioCtxRef.current = ctx;
 
       const master = ctx.createGain();
+      master.channelCount = 2;
+      master.channelCountMode = "explicit";
       master.gain.value = masterVolume;
       masterGainNode.current = master;
 
       const anL = ctx.createAnalyser();
-      anL.fftSize = 256;
+      anL.fftSize = 2048;
       analyserL.current = anL;
 
       const anR = ctx.createAnalyser();
-      anR.fftSize = 256;
+      anR.fftSize = 2048;
       analyserR.current = anR;
 
       const splitter = ctx.createChannelSplitter(2);
@@ -230,6 +234,8 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
           gNode.connect(panNode);
           panNode.connect(masterGainNode.current);
         } else {
+          gNode.channelCount = 2;
+          gNode.channelCountMode = "explicit";
           gNode.connect(masterGainNode.current);
         }
       }
@@ -277,7 +283,7 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
       videoRef.current.currentTime = pauseOffsetRef.current;
     }
 
-    vuLevelsRef.current = { l: 0, r: 0 };
+    vuLevelsRef.current = SILENT_LEVELS;
   }, [stopAllSources, videoRef]);
 
   // Stop Playback
@@ -300,7 +306,7 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
       videoRef.current.currentTime = 0;
     }
 
-    vuLevelsRef.current = { l: 0, r: 0 };
+    vuLevelsRef.current = SILENT_LEVELS;
   }, [stopAllSources, videoRef]);
 
   useEffect(() => {
@@ -324,7 +330,7 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
       audioCtxRef.current.suspend().catch(() => {});
     }
 
-    vuLevelsRef.current = { l: 0, r: 0 };
+    vuLevelsRef.current = SILENT_LEVELS;
     currentTimeRef.current = pauseOffsetRef.current;
   }, [isActive, stopAllSources, videoRef]);
 
@@ -360,7 +366,8 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
     }
 
     // VU Meter calculations
-    if (analyserL.current && analyserR.current) {
+    if (analyserL.current && analyserR.current && performance.now() - lastMeterUpdateRef.current >= 100 && !document.hidden) {
+      lastMeterUpdateRef.current = performance.now();
       const fftSize = analyserL.current.fftSize;
       if (analyserBuffersRef.current.fftSize !== fftSize) {
         analyserBuffersRef.current = {
@@ -369,14 +376,7 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
           fftSize
         };
       }
-      const pcmL = analyserBuffersRef.current.l;
-      const pcmR = analyserBuffersRef.current.r;
-      analyserL.current.getFloatTimeDomainData(pcmL);
-      analyserR.current.getFloatTimeDomainData(pcmR);
-      vuLevelsRef.current = {
-        l: calcVuLevel(pcmL),
-        r: calcVuLevel(pcmR)
-      };
+      vuLevelsRef.current = readStereoLevels(analyserL.current, analyserR.current, analyserBuffersRef.current);
     }
 
     if (updatePlayheadRef.current) {

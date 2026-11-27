@@ -8,6 +8,7 @@ import os
 import sys
 import signal
 import asyncio
+from contextlib import asynccontextmanager
 
 # Ensure UTF-8 stdout/stderr on Windows to handle unicode filenames safely
 if hasattr(sys.stdout, "reconfigure"):
@@ -32,63 +33,25 @@ from colorama import init
 # Initialize colorama
 init(autoreset=True)
 
-# Create FastAPI app
-app = FastAPI(
-    title="Audio Splitter Pro API",
-    description="API for vocal separation, audio studio, and media downloading",
-    version="0.0.20"
-)
+# ============== Startup/Shutdown Lifespan ==============
 
-# Enable CORS for React frontend (including local network devices)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=["*"],
-)
-
-# Import and mount routes
-from routes.downloads import router as downloads_router
-from routes.separation import router as separation_router
-from routes.library import router as library_router
-from routes.notifications import router as notifications_router
-from routes.diagnostics import router as diagnostics_router
-from routes.audio_project import router as audio_project_router
-from routes.music_analyzer import router as music_analyzer_router
-from fastapi.staticfiles import StaticFiles
-
-app.include_router(downloads_router)
-app.include_router(separation_router)
-app.include_router(library_router)
-app.include_router(notifications_router)
-app.include_router(diagnostics_router)
-app.include_router(audio_project_router)
-app.include_router(music_analyzer_router)
-
-os.makedirs("projects", exist_ok=True)
-app.mount("/projects", StaticFiles(directory="projects"), name="projects")
-
-
-# ============== Startup/Shutdown Events ==============
-
-@app.on_event("startup")
-async def startup_event():
-    """Initialize on startup."""
+@asynccontextmanager
+async def lifespan(app_instance: FastAPI):
+    """Initialize resources on startup and clean up on shutdown."""
     from config import (
-        init_data_directory, load_queue, load_notifications, load_metadata_cache,
+        init_data_directory, load_queue, load_notifications, load_metadata_cache, load_hash_cache,
         load_tasks_async, cleanup_metadata_cache, cleanup_temp_files, log_console,
-        save_queue, save_notifications, save_metadata_cache, start_cleanup_scheduler
+        save_queue, save_notifications, save_metadata_cache, start_cleanup_scheduler,
+        save_tasks_async, stop_cleanup_scheduler
     )
     from colorama import Fore, Style
+    from services.process_manager import kill_stale_processes, cleanup_all_children
 
     print(f"\n{Fore.GREEN}{'='*60}{Style.RESET_ALL}")
     print(f"{Fore.GREEN}  DemucsPleeter Backend Starting...{Style.RESET_ALL}")
     print(f"{Fore.GREEN}{'='*60}{Style.RESET_ALL}\n")
 
     # Kill any stale processes from previous crashes
-    from services.process_manager import kill_stale_processes, cleanup_all_children
     kill_stale_processes()
 
     # Initialize data directory and create missing JSON files
@@ -110,6 +73,7 @@ async def startup_event():
     load_queue()
     load_notifications()
     load_metadata_cache()
+    load_hash_cache()
     await load_tasks_async()
 
     # Cleanup old data (blocking os.walk work, run off the event loop)
@@ -124,34 +88,70 @@ async def startup_event():
     print(f"\n{Fore.CYAN}API available at: http://localhost:5170{Style.RESET_ALL}")
     print(f"{Fore.CYAN}Docs available at: http://localhost:5170/docs{Style.RESET_ALL}\n")
 
+    try:
+        yield
+    finally:
+        log_console("Backend shutting down...", "info")
 
-@app.on_event("shutdown")
-async def shutdown_event():
-    """Cleanup on shutdown."""
-    from config import (
-        save_tasks_async, save_metadata_cache, save_queue, save_notifications,
-        log_console, stop_cleanup_scheduler
-    )
-    from colorama import Fore, Style
+        # Kill all tracked child processes first
+        cleanup_all_children(reason="app shutdown")
 
-    log_console("Backend shutting down...", "info")
-    
-    # Kill all tracked child processes first
-    from services.process_manager import cleanup_all_children
-    cleanup_all_children(reason="app shutdown")
-    
-    # Stop background cleanup scheduler
-    await stop_cleanup_scheduler()
-    
-    # Save all state
-    await save_tasks_async()
-    save_metadata_cache()
-    save_queue()
-    save_notifications()
+        # Stop background cleanup scheduler
+        await stop_cleanup_scheduler()
 
-    print(f"\n{Fore.YELLOW}{'='*60}{Style.RESET_ALL}")
-    print(f"{Fore.YELLOW}  DemucsPleeter Backend Stopped{Style.RESET_ALL}")
-    print(f"{Fore.YELLOW}{'='*60}{Style.RESET_ALL}\n")
+        # Save all state
+        await save_tasks_async()
+        save_metadata_cache()
+        save_queue()
+        save_notifications()
+
+        print(f"\n{Fore.YELLOW}{'='*60}{Style.RESET_ALL}")
+        print(f"{Fore.YELLOW}  DemucsPleeter Backend Stopped{Style.RESET_ALL}")
+        print(f"{Fore.YELLOW}{'='*60}{Style.RESET_ALL}\n")
+
+
+# Create FastAPI app
+app = FastAPI(
+    title="Audio Splitter Pro API",
+    description="API for vocal separation, audio studio, and media downloading",
+    version="0.0.20",
+    lifespan=lifespan,
+)
+
+# Enable CORS for React frontend (including local network devices)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+    expose_headers=["*"],
+)
+
+# Import and mount routes
+from routes.downloads import router as downloads_router
+from routes.separation import router as separation_router
+from routes.library import router as library_router
+from routes.notifications import router as notifications_router
+from routes.diagnostics import router as diagnostics_router
+from routes.audio_project import router as audio_project_router
+from routes.studio_export_jobs import router as studio_export_jobs_router
+from routes.music_analyzer import router as music_analyzer_router
+from routes.ws import router as ws_router
+from fastapi.staticfiles import StaticFiles
+
+app.include_router(downloads_router)
+app.include_router(separation_router)
+app.include_router(library_router)
+app.include_router(notifications_router)
+app.include_router(diagnostics_router)
+app.include_router(audio_project_router)
+app.include_router(studio_export_jobs_router)
+app.include_router(music_analyzer_router)
+app.include_router(ws_router)
+
+os.makedirs("projects", exist_ok=True)
+app.mount("/projects", StaticFiles(directory="projects"), name="projects")
 
 
 # ============== Health Check ==============

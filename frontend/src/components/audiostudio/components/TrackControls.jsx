@@ -1,18 +1,17 @@
-import React from "react";
+import React, { useState } from "react";
+import { TrackSizeToggle } from "./TrackSizeToggle";
 import {
-  Volume2,
-  VolumeX,
-  Radio,
   Gauge,
   Sparkles,
   Edit3,
   Check,
   Trash2,
-  SlidersHorizontal
+  LoaderCircle
 } from "lucide-react";
 
 export function TrackControls({
   track,
+  onCollapse,
   editingTrackId,
   setEditingTrackId,
   editingName,
@@ -27,12 +26,14 @@ export function TrackControls({
   handleDeleteTrack
 }) {
   const isEditing = editingTrackId === track.id;
+  const [normalizing, setNormalizing] = useState(false);
 
   return (
-    <div className="w-56 bg-[#080d1a] border-r border-gray-800 p-2.5 flex flex-col justify-between shrink-0 select-none">
+    <div className="studio-track-controls w-56 border-r border-gray-800 p-2.5 flex flex-col justify-between shrink-0 select-none" style={{ "--track-color": track.color || "#3b82f6" }}>
       {/* Top: Track Name & Stem Type Tag */}
       <div>
         <div className="flex items-center justify-between gap-1 mb-1">
+          {onCollapse && <TrackSizeToggle name={track.name} collapsed={false} onToggle={onCollapse} />}
           <div className="flex items-center gap-1.5 min-w-0 flex-1">
             <div
               className="w-2.5 h-2.5 rounded-full shrink-0 shadow-sm"
@@ -104,6 +105,9 @@ export function TrackControls({
           {/* Mute */}
           <button
             onClick={() => toggleMute(track.id)}
+            data-track-action="mute"
+            aria-label={`Mute ${track.name}`}
+            aria-pressed={!!track.muted}
             className={`px-2 py-0.5 rounded text-[10px] font-bold transition ${
               track.muted
                 ? "bg-rose-600 text-white shadow-sm"
@@ -111,12 +115,15 @@ export function TrackControls({
             }`}
             title="Mute Track (M)"
           >
-            M
+            Mute
           </button>
 
           {/* Solo */}
           <button
             onClick={() => toggleSolo(track.id)}
+            data-track-action="solo"
+            aria-label={`Solo ${track.name}`}
+            aria-pressed={!!track.solo}
             className={`px-2 py-0.5 rounded text-[10px] font-bold transition ${
               track.solo
                 ? "bg-amber-500 text-black shadow-sm"
@@ -124,18 +131,27 @@ export function TrackControls({
             }`}
             title="Solo Track (S)"
           >
-            S
+            Solo
           </button>
         </div>
 
         <div className="flex items-center gap-1">
           {/* Normalize Volume */}
           <button
-            onClick={() => handleNormalizeTrack(track.id)}
-            className="p-1 text-gray-400 hover:text-cyan-300 rounded hover:bg-cyan-950/30 transition"
-            title="EBU R128 Peak Normalization (N)"
+            onClick={async () => {
+              if (normalizing) return;
+              setNormalizing(true);
+              try { await handleNormalizeTrack(track.id); }
+              finally { setNormalizing(false); }
+            }}
+            disabled={normalizing}
+            aria-label={`Normalize ${track.name}`}
+            aria-busy={normalizing}
+            className="studio-normalize"
+            title="Normalize audio peaks to -0.5 dBFS"
           >
-            <Gauge className="w-3.5 h-3.5" />
+            {normalizing ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" /> : <Gauge className="w-3.5 h-3.5" />}
+            <span>{normalizing ? "Working…" : "Normalize"}</span>
           </button>
 
           {/* Scan Bleed */}
@@ -162,9 +178,10 @@ export function TrackControls({
       <div className="space-y-1 pt-1 border-t border-gray-800/60">
         {/* Volume */}
         <div className="flex items-center gap-1.5 text-[9px] font-mono text-gray-400">
-          <Volume2 className="w-3 h-3 shrink-0 text-gray-500" />
+          <span className="studio-slider-label">Level</span>
           <input
             type="range"
+            aria-label={`${track.name} volume`}
             min="0"
             max="1.5"
             step="0.05"
@@ -180,9 +197,10 @@ export function TrackControls({
 
         {/* Pan */}
         <div className="flex items-center gap-1.5 text-[9px] font-mono text-gray-400">
-          <span className="w-3 text-center text-gray-500 font-bold">P</span>
+          <span className="studio-slider-label">Pan</span>
           <input
             type="range"
+            aria-label={`${track.name} pan`}
             min="-1.0"
             max="1.0"
             step="0.1"

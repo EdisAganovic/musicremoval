@@ -297,8 +297,13 @@ def _execute_separation(task_id: str, file_path: str, duration=None, model=DEFAU
             if instrumental_path:
                 tasks[task_id]["instrumental_file"] = instrumental_path
 
+            # Compute and include SHA-512 content hash for permanent method tracking even after renames
+            from services.persistence import get_file_metadata_cached, compute_file_sha512
+            file_sha512 = compute_file_sha512(result_files[0]) if result_files else None
+            tasks[task_id]["sha512"] = file_sha512
+            save_tasks_sync()
+
             # Save to library
-            from services.persistence import get_file_metadata_cached
             library_entry = {
                 "task_id": task_id,
                 "url": "",
@@ -308,6 +313,7 @@ def _execute_separation(task_id: str, file_path: str, duration=None, model=DEFAU
                 "status": "completed",
                 "format": "separation",
                 "source_file": file_path,
+                "sha512": file_sha512,
                 "metadata": get_file_metadata_cached(result_files[0]) if result_files else {},
                 "model": model,
                 "roformer_model": roformer_model,

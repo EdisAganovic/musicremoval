@@ -181,9 +181,9 @@ def get_audio_duration(file_path):
         print(f"{Fore.RED}An unexpected error occurred while getting audio duration for {file_path}: {e}{Style.RESET_ALL}")
         return None
 
-def split_audio_into_segments(temp_audio_wav_path, audio_duration, segment_duration_seconds, temp_dir_parent="_temp"):
+def split_audio_into_segments(temp_audio_wav_path, audio_duration, segment_duration_seconds, temp_dir_parent="_temp", part_durations=None):
     """
-    Splits a WAV file into sequential segments of `segment_duration_seconds` using ffmpeg.
+    Streams a WAV file into sequential segments without repeated full-file decoding.
     Shared by module_demucs.py and module_spleeter.py, which both need to chop long
     audio into chunks before parallel/sequential model processing.
 
@@ -192,38 +192,29 @@ def split_audio_into_segments(temp_audio_wav_path, audio_duration, segment_durat
         audio_duration: Total duration of the source file in seconds (from get_audio_duration).
         segment_duration_seconds: Max length of each segment.
         temp_dir_parent: Parent directory the segments temp dir is created under.
+        part_durations: Optional ordered durations for a weighted GPU split.
 
     Returns:
         tuple: (segments_dir, [segment_path, ...]) in chronological order.
     """
-    os.makedirs(temp_dir_parent, exist_ok=True)
-    segments_dir = tempfile.mkdtemp(dir=temp_dir_parent)
-    segment_paths = []
-
-    current_start_time = 0
-    segment_index = 0
-
-    while current_start_time < audio_duration:
-        segment_duration = min(segment_duration_seconds, audio_duration - current_start_time)
-        segment_filename = f"part_{segment_index:03d}.wav"
-        segment_output_path = os.path.join(segments_dir, segment_filename)
-
-        ffmpeg_split_cmd = [
-            FFMPEG_EXE, "-y",
-            "-loglevel", "error",
-            "-i", temp_audio_wav_path,
-            "-ss", str(current_start_time),
-            "-t", str(segment_duration),
-            segment_output_path
-        ]
-        print(f"- Splitting audio: {segment_filename} from {current_start_time:.2f}s for {segment_duration:.2f}s...")
-        tracked_run(ffmpeg_split_cmd, check=True)
-        segment_paths.append(segment_output_path)
-
-        current_start_time += segment_duration
-        segment_index += 1
-
-    return segments_dir, segment_paths
+    import math
+    import soundfile as sf
+    from modules.gpu_audio_parts import create_gpu_parts
+    if segment_duration_seconds <= 0:
+        raise ValueError("Segment duration must be positive")
+    info = sf.info(temp_audio_wav_path)
+    lengths = part_durations
+    if lengths is None:
+        count = min(info.frames, max(1, math.ceil(audio_duration / segment_duration_seconds - 1e-9)))
+        lengths = [segment_duration_seconds] * count
+        if count:
+            lengths[-1] = info.duration - segment_duration_seconds * (count - 1)
+    plan, start = [], 0.0
+    for length in lengths:
+        plan.append(("cpu", start, length))
+        start += length
+    directory, parts = create_gpu_parts(temp_audio_wav_path, plan, temp_dir_parent, context_seconds=0)
+    return directory, [part["path"] for part in parts]
 
 
 def get_video_resolution(file_path):
@@ -305,6 +296,8 @@ def get_file_metadata(file_path):
         if duration:
             try:
                 duration_seconds = float(duration)
+                metadata["duration_seconds"] = duration_seconds
+                metadata["duration_minutes"] = round(duration_seconds / 60.0, 1)
                 # Format as HH:MM:SS for better readability
                 hours = int(duration_seconds // 3600)
                 minutes = int((duration_seconds % 3600) // 60)
@@ -549,7 +542,7 @@ def execute_super_keyframe_nvenc_export(
     runs hardware-accelerated NVENC instances across GPU NVENC engines in parallel, and joins them using concat demuxer.
     """
     from concurrent.futures import ThreadPoolExecutor
-    from module_cuda import get_optimal_nvenc_chunks
+    from modules.module_cuda import get_optimal_nvenc_chunks
 
     duration = get_audio_duration(input_file)
     if not duration or duration < 30.0:
@@ -567,7 +560,7 @@ def execute_super_keyframe_nvenc_export(
     concat_list_path = os.path.join(temp_chunk_dir, "concat_list.txt")
     chunk_paths = [os.path.join(temp_chunk_dir, f"part_{i:03d}.mp4") for i in range(actual_chunks)]
     try:
-        from module_cuda import get_available_cuda_devices
+        from modules.module_cuda import get_available_cuda_devices
         cuda_devs = get_available_cuda_devices()
 
         def build_chunk_cmd(chunk_idx, start_time, duration_limit, out_path):
@@ -666,4 +659,4 @@ def execute_super_keyframe_nvenc_export(
             try:
                 shutil.rmtree(temp_chunk_dir)
             except OSError:
-                pass
+                pass

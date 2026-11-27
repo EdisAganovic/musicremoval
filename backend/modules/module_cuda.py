@@ -7,9 +7,48 @@ ROLE: Checks PyTorch CUDA availability, profiles all installed GPUs, manages dev
 import os
 import json
 import subprocess
+import threading
+import time
+from functools import wraps
 from colorama import Fore, Style
 
 NVIDIA_CONFIG_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "data", "nvidia.json"))
+_CONFIG_LOCK = threading.RLock()
+
+
+def _write_config(config):
+    """Atomically persist nvidia.json so a crash never leaves truncated settings."""
+    tmp_path = NVIDIA_CONFIG_PATH + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(config, f, indent=2)
+    os.replace(tmp_path, NVIDIA_CONFIG_PATH)
+
+
+def _locked(function):
+    @wraps(function)
+    def call(*args, **kwargs):
+        with _CONFIG_LOCK:
+            return function(*args, **kwargs)
+    return call
+
+
+def _with_load_defaults(config):
+    devices = config.get("devices", [])
+    if not devices:
+        return config
+    saved = [d.get("load_percent") for d in devices]
+    if all(isinstance(v, (int, float)) and 0 < v <= 100 for v in saved) and abs(sum(saved) - 100) < .01:
+        return config
+    weights = [max(1, d.get("vram_gb", 1)) for d in devices]
+    # Round the dual-GPU recommendation to an easy-to-adjust five percent step.
+    if len(devices) == 2:
+        first = min(95, max(5, round(weights[0] / sum(weights) * 20) * 5))
+        percentages = [first, 100 - first]
+    else:
+        percentages = [100 * weight / sum(weights) for weight in weights]
+    for device, percentage in zip(devices, percentages):
+        device["load_percent"] = percentage
+    return config
 
 
 def determine_nvenc_capabilities(gpu_name: str, vram_gb: float) -> dict:
@@ -55,14 +94,29 @@ def determine_nvenc_capabilities(gpu_name: str, vram_gb: float) -> dict:
         "supports_hevc_nvenc": True,
         "supports_h264_nvenc": True,
         "recommended_preset": "p4",
-        "recommended_tune": "hq"
+        "recommended_tune": "hq",
+        "batch_size": 4,
+        "model_batch_sizes": {}
     }
 
 
+@_locked
 def detect_and_save_nvidia_info() -> dict:
     """
     Detects all active NVIDIA GPU details (multi-GPU aware) and writes them to data/nvidia.json.
     """
+    # Hardware refreshes run before separation. Keep user settings instead of
+    # replacing them with the defaults returned by hardware profiling.
+    saved_devices = []
+    saved_history = {}
+    try:
+        with open(NVIDIA_CONFIG_PATH, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+            saved_devices = raw.get("devices", [])
+            saved_history = raw.get("benchmark_history", {})
+    except (OSError, ValueError, AttributeError):
+        pass
+
     info = {
         "cuda_available": False,
         "gpu_name": "Unknown",
@@ -77,7 +131,8 @@ def detect_and_save_nvidia_info() -> dict:
         "supports_hevc_nvenc": False,
         "supports_h264_nvenc": False,
         "recommended_preset": "p4",
-        "recommended_tune": "hq"
+        "recommended_tune": "hq",
+        "benchmark_history": saved_history if isinstance(saved_history, dict) else {}
     }
 
     try:
@@ -130,16 +185,39 @@ def detect_and_save_nvidia_info() -> dict:
         except Exception:
             pass
 
+    for device in info["devices"]:
+        device.setdefault("model_batch_sizes", {})
+        for saved in saved_devices:
+            saved_device_str = saved.get("device_str", f"cuda:{saved.get('id')}")
+            if saved_device_str == device["device_str"]:
+                try:
+                    device["batch_size"] = max(1, int(saved["batch_size"]))
+                except (KeyError, TypeError, ValueError):
+                    pass
+                device["load_percent"] = saved.get("load_percent")
+                if isinstance(saved.get("model_batch_sizes"), dict):
+                    clean_mbs = {}
+                    for m_id, bs in saved["model_batch_sizes"].items():
+                        try:
+                            clean_mbs[str(m_id)] = max(1, int(bs))
+                        except (ValueError, TypeError):
+                            pass
+                    device["model_batch_sizes"] = clean_mbs
+                break
+    if info["devices"]:
+        info["batch_size"] = info["devices"][0]["batch_size"]
+
+    _with_load_defaults(info)
     try:
         os.makedirs(os.path.dirname(NVIDIA_CONFIG_PATH), exist_ok=True)
-        with open(NVIDIA_CONFIG_PATH, "w", encoding="utf-8") as f:
-            json.dump(info, f, indent=2)
+        _write_config(info)
     except Exception as e:
         print(f"{Fore.YELLOW}Warning: Could not save nvidia.json: {e}{Style.RESET_ALL}")
 
     return info
 
 
+@_locked
 def get_nvidia_config() -> dict:
     """
     Reads cached nvidia.json or detects on the fly if missing.
@@ -147,10 +225,124 @@ def get_nvidia_config() -> dict:
     if os.path.exists(NVIDIA_CONFIG_PATH):
         try:
             with open(NVIDIA_CONFIG_PATH, "r", encoding="utf-8") as f:
-                return json.load(f)
+                cfg = json.load(f)
+                if not isinstance(cfg.get("benchmark_history"), dict):
+                    cfg["benchmark_history"] = {}
+                for d in cfg.get("devices", []):
+                    if not isinstance(d.get("model_batch_sizes"), dict):
+                        d["model_batch_sizes"] = {}
+                return _with_load_defaults(cfg)
         except Exception:
             pass
     return detect_and_save_nvidia_info()
+
+
+def get_gpu_batch_size(device_str: str, default: int = 4, model_id: str = None) -> int:
+    """
+    Returns configured batch size for a given device string (e.g. 'cuda:0' or 'cuda:1').
+    If model_id is specified, looks up device's model_batch_sizes with fallback to legacy batch_size.
+    """
+    cfg = get_nvidia_config()
+    for d in cfg.get("devices", []):
+        if d.get("device_str") == device_str or f"cuda:{d.get('id')}" == device_str:
+            if model_id:
+                m_sizes = d.get("model_batch_sizes", {})
+                if isinstance(m_sizes, dict) and str(model_id) in m_sizes:
+                    try:
+                        return max(1, int(m_sizes[str(model_id)]))
+                    except (TypeError, ValueError):
+                        pass
+            return int(d.get("batch_size") or default)
+    return default
+
+
+@_locked
+def set_gpu_batch_size(device_str: str, batch_size: int, model_id: str = None) -> dict:
+    """
+    Updates and persists batch size for a given GPU device in data/nvidia.json.
+    When model_id is provided, updates ONLY model_batch_sizes for that model_id.
+    """
+    cfg = get_nvidia_config()
+    updated = False
+    valid_batch = max(1, int(batch_size))
+    for d in cfg.get("devices", []):
+        if d.get("device_str") == device_str or f"cuda:{d.get('id')}" == device_str:
+            if model_id:
+                if not isinstance(d.get("model_batch_sizes"), dict):
+                    d["model_batch_sizes"] = {}
+                d["model_batch_sizes"][str(model_id)] = valid_batch
+                updated = True
+            else:
+                d["batch_size"] = valid_batch
+                updated = True
+    if updated:
+        if not model_id and cfg.get("devices"):
+            cfg["batch_size"] = cfg["devices"][0]["batch_size"]
+        _write_config(cfg)
+    return cfg
+
+
+@_locked
+def record_benchmark_result(result: dict) -> dict:
+    """
+    Persists benchmark result in nvidia.json top-level benchmark_history:
+    {model_id: [result newest first, capped 10]}.
+    Every result contains: model_id, timestamp, device_results, optimal_split.
+    """
+    model_id = str(result.get("model_id") or "tiger")
+    cfg = get_nvidia_config()
+    history = cfg.setdefault("benchmark_history", {})
+    if not isinstance(history, dict):
+        history = {}
+        cfg["benchmark_history"] = history
+    model_history = history.setdefault(model_id, [])
+    if not isinstance(model_history, list):
+        model_history = []
+        history[model_id] = model_history
+
+    entry = {
+        "model_id": model_id,
+        "timestamp": result.get("timestamp", time.time()),
+        "device_results": result.get("device_results", {}),
+        "optimal_split": result.get("optimal_split", {}),
+        "test_duration_seconds": result.get("test_duration_seconds", 0)
+    }
+    model_history.insert(0, entry)
+    history[model_id] = model_history[:10]
+
+    _write_config(cfg)
+    return cfg
+
+
+def get_benchmark_history(model_id: str = None) -> dict:
+    """
+    Returns top-level benchmark_history map or for a specific model_id.
+    """
+    cfg = get_nvidia_config()
+    history = cfg.get("benchmark_history", {})
+    if not isinstance(history, dict):
+        return {}
+    if model_id:
+        return {model_id: history.get(str(model_id), [])}
+    return history
+
+
+@_locked
+def set_gpu_load_split(load_split: dict) -> dict:
+    """Save one complete split so all percentages change together."""
+    cfg = get_nvidia_config()
+    devices = cfg.get("devices", [])
+    keys = {d.get("device_str", f"cuda:{d.get('id')}") for d in devices}
+    if not devices or not isinstance(load_split, dict) or set(load_split) != keys:
+        raise ValueError("Provide a workload percentage for every available GPU")
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v <= 100 for v in load_split.values()):
+        raise ValueError("Each GPU workload must be greater than 0 and at most 100 percent")
+    if abs(sum(load_split.values()) - 100) > .001:
+        raise ValueError("GPU workload percentages must total 100")
+    for d in devices:
+        d["load_percent"] = load_split[d.get("device_str", f"cuda:{d.get('id')}")]
+    _write_config(cfg)
+    return cfg
 
 
 def get_available_cuda_devices() -> list:

@@ -36,6 +36,7 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { BACKEND_URL } from '../config';
+import { useLiveEvents } from './LiveEventsContext';
 
 const NotificationContext = createContext();
 
@@ -49,10 +50,18 @@ export const useNotifications = () => {
 };
 
 export const NotificationProvider = ({ children }) => {
+    const { connected: wsConnected, notifications: wsNotifications, unreadCount: wsUnreadCount } = useLiveEvents();
     const [notifications, setNotifications] = useState([]);
     const [unreadCount, setUnreadCount] = useState(0);
     const [isOpen, setIsOpen] = useState(false);
     const [isFetching, setIsFetching] = useState(false);
+
+    useEffect(() => {
+        if (wsConnected) {
+            setNotifications(wsNotifications);
+            setUnreadCount(wsUnreadCount);
+        }
+    }, [wsConnected, wsNotifications, wsUnreadCount]);
 
     // Fetch notifications
     const fetchNotifications = useCallback(async (isManual = false) => {
@@ -74,8 +83,10 @@ export const NotificationProvider = ({ children }) => {
         }
     }, [isFetching]);
 
-    // Initial fetch and polling
+    // Initial fetch and fallback polling (disabled when WebSocket is connected)
     useEffect(() => {
+        if (wsConnected) return;
+
         // Initial load
         fetchNotifications(true);
 
@@ -87,7 +98,7 @@ export const NotificationProvider = ({ children }) => {
         }, 4000); // 4s for better battery/network efficiency
 
         return () => clearInterval(interval);
-    }, [fetchNotifications]);
+    }, [fetchNotifications, wsConnected]);
 
     // Mark all as read
     const markAllRead = async () => {

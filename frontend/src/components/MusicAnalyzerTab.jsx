@@ -9,6 +9,7 @@ import { useState, useRef, useEffect, useMemo } from "react";
 import axios from "axios";
 import { BACKEND_URL } from '../config';
 import { useAudioPlayer } from '../contexts/AudioPlayerContext';
+import { useLiveEvents } from '../contexts/LiveEventsContext';
 import {
   UploadCloud,
   CheckCircle,
@@ -77,6 +78,7 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
   const fileInputRef = useRef(null);
 
   const { playTrack } = useAudioPlayer();
+  const { connected: wsConnected, tasks: wsTasks } = useLiveEvents();
 
   // Handle library file pre-load
   useEffect(() => {
@@ -113,10 +115,30 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
     }
   };
 
-  // Polling effect for active analysis
+  // Live WebSocket updates for active analysis
+  useEffect(() => {
+    if (!wsConnected || !taskId) return;
+    if (status !== "processing" && status !== "pending" && status !== "uploading") return;
+    const data = wsTasks?.[taskId];
+    if (!data) return;
+
+    setProgress(data.progress || 0);
+    setCurrentStep(data.current_step || "");
+    setStatus(data.status);
+
+    if (data.status === "completed") {
+      setAnalysisResult(data.result || data);
+      toast.success("Analysis complete!");
+    } else if (data.status === "failed" || data.status === "error") {
+      setError(data.error || "Analysis failed. Check logs.");
+      setStatus("error");
+    }
+  }, [wsConnected, wsTasks, taskId, status]);
+
+  // Fallback polling effect for active analysis (only when WebSocket is disconnected)
   useEffect(() => {
     let interval;
-    if (taskId && (status === "processing" || status === "pending" || status === "uploading")) {
+    if (!wsConnected && taskId && (status === "processing" || status === "pending" || status === "uploading")) {
       interval = setInterval(async () => {
         try {
           const response = await axios.get(`${BACKEND_URL}/api/music-analyzer/status/${taskId}`);
@@ -140,7 +162,7 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
       }, 1000);
     }
     return () => clearInterval(interval);
-  }, [taskId, status]);
+  }, [wsConnected, taskId, status]);
 
   const handleFileChange = (e) => {
     if (e.target.files && e.target.files[0]) {

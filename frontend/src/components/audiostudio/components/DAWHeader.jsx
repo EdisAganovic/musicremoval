@@ -11,7 +11,8 @@ import {
   Video,
   Trash2,
   ChevronDown,
-  Layers
+  Layers,
+  ListTodo
 } from "lucide-react";
 
 export function DAWHeader({
@@ -30,7 +31,9 @@ export function DAWHeader({
   isRendering,
   renderProgress,
   handleExportMix,
-  handleRemuxVideo
+  handleRemuxVideo,
+  passRunning,
+  onBatchExports
 }) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef(null);
@@ -48,15 +51,17 @@ export function DAWHeader({
   }, [dropdownOpen]);
 
   return (
-    <header className="px-5 py-2.5 bg-[#0a0f1d] border-b border-gray-800 flex flex-wrap items-center justify-between gap-3 select-none">
+    <header className="studio-header px-5 py-2.5 border-b border-gray-800 flex flex-wrap items-center justify-between gap-3 select-none">
       {/* Left: Project Selector & Brand */}
       <div className="flex items-center gap-3">
         <div className="relative flex items-center gap-1.5" ref={dropdownRef}>
           {/* Custom Project Dropdown Trigger */}
           <button
             onClick={() => setDropdownOpen(prev => !prev)}
+            data-studio-control="project"
             className="flex items-center gap-2 bg-[#11192e] hover:bg-[#16213c] border border-gray-700/80 hover:border-blue-500/60 rounded-lg px-3 py-1.5 text-xs text-gray-200 font-semibold focus:outline-none transition shadow-sm max-w-[240px]"
             title="Switch or Manage Audio Projects"
+            aria-expanded={dropdownOpen}
           >
             <FolderOpen className="w-3.5 h-3.5 text-blue-400 flex-shrink-0" />
             <span className="truncate">{activeProject?.name || "Select Project"}</span>
@@ -71,6 +76,8 @@ export function DAWHeader({
             }}
             className="p-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold transition shadow-sm"
             title="Create New Multi-Pass Audio Project"
+            aria-label="Create new project"
+            data-studio-control="icon"
           >
             <Plus className="w-4 h-4" />
           </button>
@@ -81,6 +88,7 @@ export function DAWHeader({
               onClick={() => handleDeleteProject(activeProject.id, activeProject.name)}
               className="p-1.5 bg-red-950/40 hover:bg-red-900/60 text-red-400 hover:text-red-300 border border-red-800/40 rounded-lg transition"
               title={`Delete current project "${activeProject.name}"`}
+              data-studio-control="danger"
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>
@@ -162,9 +170,6 @@ export function DAWHeader({
 
         {activeProject && (
           <div className="hidden sm:flex items-center gap-2 border-l border-gray-800 pl-3">
-            <span className="text-xs font-bold text-white tracking-wide truncate max-w-[220px]">
-              {activeProject.name}
-            </span>
             <span className="px-2 py-0.5 bg-blue-950/60 text-blue-300 border border-blue-800/50 rounded-full text-[10px] font-mono">
               {activeProject.tracks?.length || 0} Stems
             </span>
@@ -174,9 +179,9 @@ export function DAWHeader({
 
       {/* Right: Actions & History */}
       {activeProject && (
-        <div className="flex items-center gap-2">
+        <div className="studio-action-group flex items-center gap-2">
           {/* Undo / Redo */}
-          <div className="flex items-center bg-[#11192e] border border-gray-800 rounded-lg p-0.5">
+          <div className="studio-history flex items-center bg-[#11192e] border border-gray-800 rounded-lg p-0.5">
             <button
               onClick={handleUndo}
               disabled={!canUndo}
@@ -198,11 +203,13 @@ export function DAWHeader({
           {/* Add Pass */}
           <button
             onClick={() => setShowPassModal(true)}
+            disabled={passRunning}
             className="px-2.5 py-1.5 bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/40 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition shadow-sm"
             title="Run AI Separation Pass (Tiger, Roformer, Demucs, Spleeter)"
+            data-variant="accent"
           >
             <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-            <span>Add Pass</span>
+            <span>{passRunning ? "Separating…" : "Separate"}</span>
           </button>
 
           {/* Import Voiceover */}
@@ -220,16 +227,19 @@ export function DAWHeader({
             onClick={saveProjectManual}
             className="p-1.5 bg-[#11192e] hover:bg-gray-800 text-gray-300 hover:text-white border border-gray-700/80 rounded-lg transition"
             title="Save Project (Auto-saves on edits)"
+            aria-label="Save project"
           >
             <Save className="w-3.5 h-3.5" />
           </button>
 
           {/* Export Audio Mix */}
+          <button onClick={onBatchExports} className="px-3 py-1.5 bg-[#11192e] border border-gray-700/80 rounded-lg text-xs font-semibold flex items-center gap-1.5" title="Prepare and manage batch audio exports"><ListTodo className="w-3.5 h-3.5" /><span>Batch exports</span></button>
           <button
             onClick={handleExportMix}
             disabled={isRendering}
             className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition shadow-md shadow-blue-500/20"
             title="Render Master WAV & AAC Mixdown"
+            data-variant="primary"
           >
             <Download className="w-3.5 h-3.5" />
             <span>{isRendering ? renderProgress || "Rendering..." : "Export Mix"}</span>

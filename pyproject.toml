@@ -76,3 +76,9 @@ torchvision = { index = "pytorch-cu128" }
 members = [
     "spleeter_env",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "ruff",
+]

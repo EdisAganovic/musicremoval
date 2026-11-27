@@ -26,6 +26,7 @@ download_queue: List[dict] = []  # Queue items
 notifications: List[dict] = []  # Notifications
 active_downloads: Dict[str, dict] = {}  # task_id -> { "cancel_flag": bool, "ydl": instance }
 metadata_cache: Dict[str, dict] = {}  # file metadata cache
+hash_cache: Dict[str, str] = {}  # file SHA-512 hash cache (<abs_path>:<mtime>:<size> -> sha512_hex)
 console_logs: List[dict] = []  # Console logs for frontend
 
 # Locks for serializing concurrent async access (see module docstring for scope/limits)
@@ -34,6 +35,7 @@ download_queue_lock = asyncio.Lock()
 notifications_lock = asyncio.Lock()
 active_downloads_lock = asyncio.Lock()
 metadata_cache_lock = asyncio.Lock()
+hash_cache_lock = asyncio.Lock()
 console_logs_lock = asyncio.Lock()
 
 # Queue processing state

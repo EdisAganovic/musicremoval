@@ -10,35 +10,49 @@ ROLE: Complete API backend for Audio Projects:
       - Direct video remuxing
       - Preset templates
 """
-import os
-import sys
-import json
-import time
-import uuid
-import shutil
 import asyncio
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+import time
+import urllib.parse
+import uuid
+from typing import Any
+
 import numpy as np
 import soundfile as sf
-import urllib.parse
-from typing import List, Optional, Dict, Any
-from fastapi import APIRouter, HTTPException, UploadFile, File, Form, BackgroundTasks
-from fastapi.responses import FileResponse
-from pydantic import BaseModel
 from colorama import Fore, Style
 from core.constants import (
     DEFAULT_ROFORMER_MODEL,
-    DEFAULT_TIGER_TARGET,
     DEFAULT_TIGER_OVERLAP,
+    DEFAULT_TIGER_TARGET,
 )
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 
 # Project directory
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "modules")))
 
+from services.audio_asset_lock import audio_asset_lock
+
 PROJECTS_DIR = os.path.abspath("projects")
 PRESETS_FILE = os.path.abspath("data/project_presets.json")
 os.makedirs(PROJECTS_DIR, exist_ok=True)
 os.makedirs("data", exist_ok=True)
+
+from services.audio_project_service import (
+    _execute_separation_pass_sync,
+    _mux_video_sync,
+    compute_audio_peaks,
+    get_project_dir,
+    load_project_json,
+    render_project_mixdown,
+    save_project_json,
+)
 
 router = APIRouter(prefix="/api/project", tags=["audio_project"])
 
@@ -51,9 +65,9 @@ class RegionCut(BaseModel):
     id: str
     start: float
     end: float
-    fade_in_ms: int = 100
-    fade_out_ms: int = 100
-    label: Optional[str] = "Silenced Region"
+    fade_in_ms: int = Field(default=100, ge=0)
+    fade_out_ms: int = Field(default=100, ge=0)
+    label: str | None = "Silenced Region"
 
 
 class TrackState(BaseModel):
@@ -68,103 +82,35 @@ class TrackState(BaseModel):
     pan: float = 0.0
     muted: bool = False
     solo: bool = False
-    cuts: List[RegionCut] = []
-    bleed_regions: List[Dict[str, Any]] = []
-    peaks: Optional[Dict[str, Any]] = None
+    cuts: list[RegionCut] = []
+    bleed_regions: list[dict[str, Any]] = []
+    peaks: dict[str, Any] | None = None
 
 
 class ProjectSaveRequest(BaseModel):
-    project_name: Optional[str] = None
-    tracks: List[TrackState]
+    project_name: str | None = None
+    tracks: list[TrackState]
 
 
 class RunPassRequest(BaseModel):
     pass_name: str
     model: str  # "tiger", "roformer", "demucs", "spleeter"
-    roformer_model: Optional[str] = DEFAULT_ROFORMER_MODEL
-    tiger_target: Optional[str] = DEFAULT_TIGER_TARGET
-    tiger_overlap: Optional[int] = DEFAULT_TIGER_OVERLAP
-    demucs_stems: Optional[int] = 4  # 2 or 4
-    spleeter_stems: Optional[int] = 2  # 2, 4, or 5
+    roformer_model: str | None = DEFAULT_ROFORMER_MODEL
+    tiger_target: str | None = DEFAULT_TIGER_TARGET
+    tiger_overlap: int | None = DEFAULT_TIGER_OVERLAP
+    demucs_stems: int | None = 4  # 2 or 4
+    spleeter_stems: int | None = 2  # 2, 4, or 5
 
 
 class ScanBleedRequest(BaseModel):
     track_id: str
-    min_confidence: Optional[float] = 0.5
+    min_confidence: float | None = 0.5
 
 
 class SavePresetRequest(BaseModel):
     name: str
-    description: Optional[str] = ""
-    settings: Dict[str, Any]
-
-
-# -------------------------------------------------------------
-# HELPER FUNCTIONS
-# -------------------------------------------------------------
-
-def get_project_dir(project_id: str) -> str:
-    return os.path.join(PROJECTS_DIR, project_id)
-
-
-def get_project_json_path(project_id: str) -> str:
-    return os.path.join(get_project_dir(project_id), "project.json")
-
-
-def load_project_json(project_id: str) -> dict:
-    p_path = get_project_json_path(project_id)
-    if not os.path.exists(p_path):
-        raise HTTPException(status_code=404, detail="Project not found")
-    with open(p_path, "r", encoding="utf-8") as f:
-        return json.load(f)
-
-
-def save_project_json(project_id: str, data: dict):
-    p_path = get_project_json_path(project_id)
-    with open(p_path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
-
-
-def compute_audio_peaks(file_path: str, num_points: int = 1200) -> dict:
-    """Computes downsampled min/max peaks for instant 0ms waveform rendering in the frontend."""
-    if not file_path or not os.path.exists(file_path):
-        return {"min": [], "max": []}
-    try:
-        data, _sr = sf.read(file_path, always_2d=True)
-        mono = np.mean(data, axis=1)
-        total_samples = len(mono)
-        if total_samples == 0:
-            return {"min": [], "max": []}
-
-        block_size = max(1, total_samples // num_points)
-        usable = (total_samples // block_size) * block_size
-        if usable == 0:
-            return {
-                "min": [round(float(np.min(mono)), 3)],
-                "max": [round(float(np.max(mono)), 3)]
-            }
-
-        reshaped = mono[:usable].reshape(-1, block_size)
-        mins = np.min(reshaped, axis=1)
-        maxs = np.max(reshaped, axis=1)
-
-        return {
-            "min": [round(float(v), 3) for v in mins[:num_points].tolist()],
-            "max": [round(float(v), 3) for v in maxs[:num_points].tolist()]
-        }
-    except Exception as e:
-        print(f"Error computing peaks for {file_path}: {e}")
-        return {"min": [], "max": []}
-
-
-def soft_knee_limiter(audio_data: np.ndarray, threshold_db: float = -0.5) -> np.ndarray:
-    """Applies soft-knee True-Peak limiting to prevent digital distortion."""
-    peak = np.max(np.abs(audio_data))
-    limit_val = 10.0 ** (threshold_db / 20.0)  # ~0.944 for -0.5dB
-    if peak > limit_val:
-        scale = limit_val / peak
-        return audio_data * scale
-    return audio_data
+    description: str | None = ""
+    settings: dict[str, Any]
 
 
 # -------------------------------------------------------------
@@ -173,7 +119,7 @@ def soft_knee_limiter(audio_data: np.ndarray, threshold_db: float = -0.5) -> np.
 
 @router.get("/stream-video")
 @router.get("/stream-audio")
-async def stream_project_media(file: Optional[str] = None, path: Optional[str] = None):
+async def stream_project_media(file: str | None = None, path: str | None = None):
     """Streams reference video/audio with HTTP byte-range support."""
     target = file or path
     if not target:
@@ -288,12 +234,15 @@ async def list_projects():
 async def delete_project(project_id: str):
     """Deletes an entire audio project workspace."""
     p_dir = os.path.join(PROJECTS_DIR, project_id)
+    if Path(p_dir).resolve().parent != Path(PROJECTS_DIR).resolve() or Path(p_dir).name != project_id:
+        raise HTTPException(status_code=400, detail="Invalid project ID")
     if os.path.exists(p_dir):
         try:
-            shutil.rmtree(p_dir)
+            from services.studio_export_jobs import get_manager
+            await asyncio.to_thread(get_manager().delete_project_workspace, project_id, p_dir)
             return {"success": True, "message": f"Project {project_id} deleted successfully"}
         except Exception as e:
-            raise HTTPException(status_code=500, detail=f"Failed to delete project directory: {str(e)}")
+            raise HTTPException(status_code=500, detail=f"Failed to delete project directory: {e!s}")
     else:
         raise HTTPException(status_code=404, detail="Project not found")
 
@@ -301,9 +250,9 @@ async def delete_project(project_id: str):
 @router.post("/create")
 async def create_project(
     project_name: str = Form("New Audio Project"),
-    file: Optional[UploadFile] = File(None),
-    library_path: Optional[str] = Form(None),
-    duration: Optional[float] = Form(None)
+    file: UploadFile | None = File(None),
+    library_path: str | None = Form(None),
+    duration: float | None = Form(None)
 ):
     """Creates a new Audio Studio Project workspace."""
     from modules.module_ffmpeg import FFMPEG_EXE, get_file_metadata, tracked_run
@@ -481,11 +430,13 @@ async def delete_project_track(project_id: str, track_id: str):
     file_path = target.get("file_path")
     source_wav = data.get("source_wav")
     if file_path and os.path.exists(file_path) and os.path.abspath(file_path) != os.path.abspath(source_wav or ""):
-        try:
-            os.remove(file_path)
-            print(f"[Audio Studio] Removed stem file from disk: {file_path}")
-        except Exception as e:
-            print(f"Warning: Could not remove stem file {file_path}: {e}")
+        with audio_asset_lock:
+            if os.path.exists(file_path):
+                try:
+                    os.remove(file_path)
+                    print(f"[Audio Studio] Removed stem file from disk: {file_path}")
+                except Exception as e:
+                    print(f"Warning: Could not remove stem file {file_path}: {e}")
 
     data["tracks"] = [t for t in tracks if t["id"] != track_id]
     data["updated_at"] = time.time()
@@ -495,7 +446,7 @@ async def delete_project_track(project_id: str, track_id: str):
 
 @router.post("/{project_id}/track/{track_id}/normalize")
 async def normalize_track(project_id: str, track_id: str, target_peak_db: float = -0.5):
-    """Applies True-Peak normalization to a track audio file."""
+    """Normalizes sample peaks and returns refreshed track waveform data."""
     data = load_project_json(project_id)
     track = next((t for t in data.get("tracks", []) if t["id"] == track_id), None)
     if not track:
@@ -506,17 +457,29 @@ async def normalize_track(project_id: str, track_id: str, target_peak_db: float 
         raise HTTPException(status_code=404, detail="Track audio file not found on disk")
 
     def _do_normalize():
-        audio_np, sr = sf.read(file_path, dtype='float32')
-        current_peak = np.max(np.abs(audio_np))
-        if current_peak < 1e-6:
-            return 1.0, 0.0
-        target_linear = 10.0 ** (target_peak_db / 20.0)
-        gain_factor = target_linear / current_peak
-        normalized_audio = audio_np * gain_factor
-        sf.write(file_path, normalized_audio, sr)
-        return float(gain_factor), float(current_peak)
+        with audio_asset_lock:
+            info = sf.info(file_path)
+            audio_np, sr = sf.read(file_path, dtype='float32')
+            current_peak = np.max(np.abs(audio_np))
+            if current_peak < 1e-6:
+                return 1.0, 0.0
+            target_linear = 10.0 ** (target_peak_db / 20.0)
+            gain_factor = target_linear / current_peak
+            normalized_audio = audio_np * gain_factor
+            temp_path = Path(file_path).with_name(f".norm_tmp_{uuid.uuid4().hex}{Path(file_path).suffix}")
+            try:
+                sf.write(str(temp_path), normalized_audio, sr, subtype=info.subtype, format=info.format)
+                os.replace(str(temp_path), file_path)
+            finally:
+                if temp_path.exists():
+                    try:
+                        temp_path.unlink()
+                    except OSError:
+                        pass
+            return float(gain_factor), float(current_peak)
 
     gain_factor, orig_peak = await asyncio.to_thread(_do_normalize)
+    track["peaks"] = await asyncio.to_thread(compute_audio_peaks, file_path)
     data["updated_at"] = time.time()
     save_project_json(project_id, data)
     print(f"[Audio Studio] Normalized track '{track.get('name')}' (Peak: {orig_peak:.3f} -> Gain: {gain_factor:.2f}x)")
@@ -526,230 +489,6 @@ async def normalize_track(project_id: str, track_id: str, target_peak_db: float 
 # -------------------------------------------------------------
 # MULTI-MODEL SEPARATION PASS STACKING
 # -------------------------------------------------------------
-
-def _execute_separation_pass_sync(project_id: str, payload: RunPassRequest) -> tuple:
-    data = load_project_json(project_id)
-    p_dir = get_project_dir(project_id)
-    stems_dir = os.path.join(p_dir, "stems")
-    source_wav = data["source_wav"]
-
-    if not os.path.exists(source_wav):
-        raise HTTPException(status_code=404, detail="Source audio WAV not found in project")
-
-    pass_id = str(uuid.uuid4())[:6]
-    pass_name = payload.pass_name.strip() or f"Pass {len(data.get('passes', [])) + 1}"
-    model = payload.model.lower()
-    new_tracks = []
-
-    print(f"\n{Fore.CYAN}=== Running Separation Pass: '{pass_name}' ({model.upper()}) ==={Style.RESET_ALL}")
-
-    if model == "tiger":
-        # PyTorch CUDA TIGER-DnR 3-Stem Extraction
-        import look2hear.models
-        from modules.module_tiger import get_tiger_model
-        tiger_model, device = get_tiger_model()
-
-        audio_np, orig_sr = sf.read(source_wav, dtype='float32')
-        TARGET_SR = 44100
-        if audio_np.ndim > 1:
-            mono_audio = np.mean(audio_np, axis=1)
-        else:
-            mono_audio = audio_np
-
-        if orig_sr != TARGET_SR:
-            import resampy
-            mono_audio = resampy.resample(mono_audio, orig_sr, TARGET_SR)
-
-        wav_tensor = torch_tensor = __import__("torch").from_numpy(mono_audio).unsqueeze(0).unsqueeze(0).to(device)
-        hop_sec = 3.0 if (payload.tiger_overlap or 50) >= 75 else 6.0
-
-        with __import__("torch").inference_mode():
-            with __import__("torch").autocast('cuda', dtype=__import__("torch").float16, enabled=(device.type == 'cuda')):
-                d_out, e_out, m_out = tiger_model(wav_tensor, target_length=12.0, hop_length=hop_sec, batch_size=4)
-
-        d_wav = d_out.squeeze().to(__import__("torch").float32).cpu().numpy()
-        e_wav = e_out.squeeze().to(__import__("torch").float32).cpu().numpy()
-        m_wav = m_out.squeeze().to(__import__("torch").float32).cpu().numpy()
-
-        stems_info = [
-            ("dialogue", "🗣️ Dialogue", d_wav, "#38bdf8"),               # Sky blue
-            ("sfx", "💥 Sound Effects (Foley)", e_wav, "#f59e0b"),        # Amber
-            ("music", "🎼 Background Score", m_wav, "#ec4899")            # Pink
-        ]
-
-        for stem_type, track_label, stem_audio, color in stems_info:
-            stem_filename = f"{pass_id}_{stem_type}.wav"
-            stem_path = os.path.join(stems_dir, stem_filename)
-            sf.write(stem_path, stem_audio, TARGET_SR)
-            track_id = f"tr_{uuid.uuid4().hex[:8]}"
-            new_tracks.append({
-                "id": track_id,
-                "name": track_label,
-                "model": "tiger",
-                "stem_type": stem_type,
-                "file_path": stem_path,
-                "audio_url": f"/projects/{project_id}/stems/{stem_filename}",
-                "color": color,
-                "volume": 1.0,
-                "muted": (stem_type == "music"), # Mute music by default for clean mix
-                "solo": False,
-                "cuts": [],
-                "bleed_regions": []
-            })
-
-    elif model == "roformer":
-        # Mel-Band Roformer / MSST Separation
-        from modules.module_roformer import separate_with_roformer
-        roformer_ckpt = payload.roformer_model or "mel_band_roformer_crowd_aufr33_viperx_sdr_8.7144.ckpt"
-        temp_out = os.path.join(p_dir, f"_temp_roformer_{pass_id}")
-        vocal_path, music_path, _ = separate_with_roformer(
-            source_wav, temp_out, f"roformer_{pass_id}",
-            roformer_model=roformer_ckpt,
-            want_instrumental=True
-        )
-
-        if vocal_path and os.path.exists(vocal_path):
-            target_file = os.path.join(stems_dir, f"{pass_id}_roformer_vocals_sfx.wav")
-            shutil.move(vocal_path, target_file)
-            new_tracks.append({
-                "id": f"tr_{uuid.uuid4().hex[:8]}",
-                "name": "🎬 Clean Voice & Foley",
-                "model": "roformer",
-                "stem_type": "dialogue_sfx",
-                "file_path": target_file,
-                "audio_url": f"/projects/{project_id}/stems/{os.path.basename(target_file)}",
-                "color": "#06b6d4", # Cyan
-                "volume": 1.0,
-                "muted": False,
-                "solo": False,
-                "cuts": [],
-                "bleed_regions": []
-            })
-
-        if music_path and os.path.exists(music_path):
-            target_music = os.path.join(stems_dir, f"{pass_id}_roformer_music.wav")
-            shutil.move(music_path, target_music)
-            new_tracks.append({
-                "id": f"tr_{uuid.uuid4().hex[:8]}",
-                "name": "🎼 Background Music",
-                "model": "roformer",
-                "stem_type": "music",
-                "file_path": target_music,
-                "audio_url": f"/projects/{project_id}/stems/{os.path.basename(target_music)}",
-                "color": "#a855f7", # Purple
-                "volume": 1.0,
-                "muted": True,
-                "solo": False,
-                "cuts": [],
-                "bleed_regions": []
-            })
-        shutil.rmtree(temp_out, ignore_errors=True)
-
-    elif model == "demucs":
-        # Demucs 4-Stem / 2-Stem
-        from modules.module_demucs import separate_with_demucs
-        temp_out = os.path.join(p_dir, f"_temp_demucs_{pass_id}")
-        demucs_stems = payload.demucs_stems or 4
-        stem_out, inst_out, _ = separate_with_demucs(source_wav, temp_out, f"demucs_{pass_id}", want_instrumental=True)
-
-        if stem_out and os.path.exists(stem_out):
-            target_file = os.path.join(stems_dir, f"{pass_id}_demucs_vocals.wav")
-            shutil.move(stem_out, target_file)
-            new_tracks.append({
-                "id": f"tr_{uuid.uuid4().hex[:8]}",
-                "name": "🎙️ Demucs Vocals",
-                "model": "demucs",
-                "stem_type": "vocals",
-                "file_path": target_file,
-                "audio_url": f"/projects/{project_id}/stems/{os.path.basename(target_file)}",
-                "color": "#8b5cf6",
-                "volume": 1.0,
-                "muted": False,
-                "solo": False,
-                "cuts": [],
-                "bleed_regions": []
-            })
-        if inst_out and os.path.exists(inst_out):
-            target_inst = os.path.join(stems_dir, f"{pass_id}_demucs_no_vocals.wav")
-            shutil.move(inst_out, target_inst)
-            new_tracks.append({
-                "id": f"tr_{uuid.uuid4().hex[:8]}",
-                "name": "🥁 Demucs Accompaniment",
-                "model": "demucs",
-                "stem_type": "accompaniment",
-                "file_path": target_inst,
-                "audio_url": f"/projects/{project_id}/stems/{os.path.basename(target_inst)}",
-                "color": "#6366f1",
-                "volume": 1.0,
-                "muted": True,
-                "solo": False,
-                "cuts": [],
-                "bleed_regions": []
-            })
-        shutil.rmtree(temp_out, ignore_errors=True)
-
-    else:
-        # Spleeter 2-Stem / 4-Stem
-        from modules.module_spleeter import separate_with_spleeter
-        temp_out = os.path.join(p_dir, f"_temp_spleeter_{pass_id}")
-        sp_vocals, sp_inst, _ = separate_with_spleeter(source_wav, temp_out, f"spleeter_{pass_id}", want_instrumental=True)
-        if sp_vocals and os.path.exists(sp_vocals):
-            target_file = os.path.join(stems_dir, f"{pass_id}_spleeter_vocals.wav")
-            shutil.move(sp_vocals, target_file)
-            new_tracks.append({
-                "id": f"tr_{uuid.uuid4().hex[:8]}",
-                "name": "🗣️ Spleeter Vocals",
-                "model": "spleeter",
-                "stem_type": "vocals",
-                "file_path": target_file,
-                "audio_url": f"/projects/{project_id}/stems/{os.path.basename(target_file)}",
-                "color": "#10b981", # Emerald
-                "volume": 1.0,
-                "muted": False,
-                "solo": False,
-                "cuts": [],
-                "bleed_regions": []
-            })
-        if sp_inst and os.path.exists(sp_inst):
-            target_inst = os.path.join(stems_dir, f"{pass_id}_spleeter_inst.wav")
-            shutil.move(sp_inst, target_inst)
-            new_tracks.append({
-                "id": f"tr_{uuid.uuid4().hex[:8]}",
-                "name": "🎹 Spleeter Accompaniment",
-                "model": "spleeter",
-                "stem_type": "music",
-                "file_path": target_inst,
-                "audio_url": f"/projects/{project_id}/stems/{os.path.basename(target_inst)}",
-                "color": "#14b8a6",
-                "volume": 1.0,
-                "muted": True,
-                "solo": False,
-                "cuts": [],
-                "bleed_regions": []
-            })
-        shutil.rmtree(temp_out, ignore_errors=True)
-
-    # Append pass metadata and new tracks to project with precomputed waveform peaks
-    for nt in new_tracks:
-        if not nt.get("peaks") or not nt["peaks"].get("min"):
-            fp = nt.get("file_path")
-            if fp and os.path.exists(fp):
-                nt["peaks"] = compute_audio_peaks(fp)
-
-    data.setdefault("passes", []).append({
-        "id": pass_id,
-        "name": pass_name,
-        "model": model,
-        "timestamp": time.time(),
-        "track_ids": [t["id"] for t in new_tracks]
-    })
-    data.setdefault("tracks", []).extend(new_tracks)
-    data["updated_at"] = time.time()
-    save_project_json(project_id, data)
-
-    print(f"{Fore.GREEN}[Audio Studio] Pass '{pass_name}' finished! Added {len(new_tracks)} tracks with waveform peaks.{Style.RESET_ALL}")
-    return data, new_tracks
-
 
 @router.post("/{project_id}/run-pass")
 async def run_separation_pass(project_id: str, payload: RunPassRequest):
@@ -866,134 +605,6 @@ async def save_project_state(project_id: str, payload: ProjectSaveRequest):
 # NUMPY HANN-FADE MIXER & TRUE-PEAK LIMITER
 # -------------------------------------------------------------
 
-def render_project_mixdown(project_id: str) -> str:
-    """
-    Renders active stems into a single master WAV with smooth Hann-window cosine crossfades
-    on cut/silenced regions and soft-knee True-Peak limiting.
-    """
-    data = load_project_json(project_id)
-    p_dir = get_project_dir(project_id)
-    tracks = data.get("tracks", [])
-
-    if not tracks:
-        raise HTTPException(status_code=400, detail="No tracks in project to mix")
-
-    # Determine solo state
-    has_solo = any(t.get("solo", False) for t in tracks)
-    active_tracks = []
-    for t in tracks:
-        if has_solo:
-            if t.get("solo", False):
-                active_tracks.append(t)
-        else:
-            if not t.get("muted", False):
-                active_tracks.append(t)
-
-    if not active_tracks:
-        raise HTTPException(status_code=400, detail="All tracks are muted")
-
-    # Target sample rate
-    TARGET_SR = 44100
-    max_len = 0
-    loaded_audio = []
-
-    for t in active_tracks:
-        path = t["file_path"]
-        if not os.path.exists(path):
-            continue
-        audio_np, sr = sf.read(path, dtype='float32')
-        if sr != TARGET_SR:
-            import resampy
-            audio_np = resampy.resample(audio_np, sr, TARGET_SR)
-
-        if audio_np.ndim == 1:
-            audio_np = np.stack([audio_np, audio_np], axis=1)  # Stereo
-
-        # Apply track volume gain
-        gain = float(t.get("volume", 1.0))
-        audio_np = audio_np * gain
-
-        # Apply track pan (constant-power panning)
-        pan = float(t.get("pan", 0.0))
-        if pan != 0.0 and audio_np.shape[1] >= 2:
-            angle = ((pan + 1.0) / 2.0) * (np.pi / 2.0)
-            left_gain = np.cos(angle)
-            right_gain = np.sin(angle)
-            audio_np[:, 0] *= left_gain
-            audio_np[:, 1] *= right_gain
-
-        # Apply region cuts with Hann cosine fade-in / fade-out envelopes
-        cuts = t.get("cuts", [])
-        for c in cuts:
-            c_start = float(c["start"])
-            c_end = float(c["end"])
-            fade_in_ms = int(c.get("fade_in_ms", 100))
-            fade_out_ms = int(c.get("fade_out_ms", 100))
-
-            s_idx = max(0, int(c_start * TARGET_SR))
-            e_idx = min(len(audio_np), int(c_end * TARGET_SR))
-
-            if s_idx >= e_idx:
-                continue
-
-            cut_samples = e_idx - s_idx
-            fade_out_samples = min(int((fade_out_ms / 1000.0) * TARGET_SR), int(cut_samples * 0.48))
-            fade_in_samples = min(int((fade_in_ms / 1000.0) * TARGET_SR), int(cut_samples * 0.48))
-
-            # 1. Smooth Fade-Out from s_idx to s_idx + fade_out_samples (1.0 -> 0.0)
-            if fade_out_samples > 0:
-                ramp_out = 0.5 * (1.0 + np.cos(np.linspace(0, np.pi, fade_out_samples, endpoint=False)))
-                for ch in range(audio_np.shape[1]):
-                    audio_np[s_idx:s_idx + fade_out_samples, ch] *= ramp_out
-
-            # 2. Pure silence in middle body from s_idx + fade_out_samples to e_idx - fade_in_samples
-            silence_end = e_idx - fade_in_samples if fade_in_samples > 0 else e_idx
-            if s_idx + fade_out_samples < silence_end:
-                audio_np[s_idx + fade_out_samples:silence_end, :] = 0.0
-
-            # 3. Smooth Fade-In from e_idx - fade_in_samples to e_idx (0.0 -> 1.0)
-            if fade_in_samples > 0:
-                ramp_in = 0.5 * (1.0 - np.cos(np.linspace(0, np.pi, fade_in_samples, endpoint=False)))
-                for ch in range(audio_np.shape[1]):
-                    audio_np[e_idx - fade_in_samples:e_idx, ch] *= ramp_in
-
-        loaded_audio.append(audio_np)
-        max_len = max(max_len, len(audio_np))
-
-    if not loaded_audio:
-        raise HTTPException(status_code=400, detail="Failed to load any track audio")
-
-    # Sum tracks together
-    master_mix = np.zeros((max_len, 2), dtype=np.float32)
-    for audio_np in loaded_audio:
-        master_mix[:len(audio_np), :] += audio_np
-
-    # Apply True-Peak soft-knee limiter
-    master_mix = soft_knee_limiter(master_mix, threshold_db=-0.5)
-
-    # Save output master mixdown WAV
-    mixdown_wav = os.path.join(p_dir, "master_mixdown.wav")
-    sf.write(mixdown_wav, master_mix, TARGET_SR)
-
-    # Save AAC version with FDK-AAC
-    from modules.module_ffmpeg import FFMPEG_EXE, tracked_run
-    mixdown_aac = os.path.join(p_dir, "master_mixdown.aac")
-    try:
-        tracked_run([
-            FFMPEG_EXE, "-y", "-i", mixdown_wav,
-            "-c:a", "libfdk_aac", "-b:a", "256k",
-            mixdown_aac
-        ], check=True)
-    except Exception:
-        tracked_run([
-            FFMPEG_EXE, "-y", "-i", mixdown_wav,
-            "-c:a", "aac", "-b:a", "256k",
-            mixdown_aac
-        ], check=False)
-
-    return mixdown_wav
-
-
 @router.post("/{project_id}/render-mix")
 async def render_mix(project_id: str):
     """Renders the master audio mixdown from all active tracks."""
@@ -1009,55 +620,6 @@ async def render_mix(project_id: str):
 # -------------------------------------------------------------
 # VIDEO REMUXING
 # -------------------------------------------------------------
-
-def _mux_video_sync(project_id: str) -> dict:
-    data = load_project_json(project_id)
-    p_dir = get_project_dir(project_id)
-    video_source = data.get("video_file")
-
-    if not video_source or not os.path.exists(video_source):
-        raise HTTPException(status_code=400, detail="Project does not contain a source video file")
-
-    mix_wav = render_project_mixdown(project_id)
-
-    # Output filename in nomusic/
-    from core.constants import NOMUSIC_DIR
-    os.makedirs(NOMUSIC_DIR, exist_ok=True)
-    base_name = os.path.splitext(data.get("source_name", "output"))[0]
-    out_video = os.path.abspath(os.path.join(NOMUSIC_DIR, f"remuxed_{base_name}.mp4"))
-
-    from modules.module_ffmpeg import FFMPEG_EXE, tracked_run
-    # Remux video stream directly with FDK-AAC audio
-    cmd = [
-        FFMPEG_EXE,
-        "-y",
-        "-i", video_source,
-        "-i", mix_wav,
-        "-c:v", "copy",
-        "-c:a", "libfdk_aac",
-        "-b:a", "256k",
-        "-map", "0:v:0",
-        "-map", "1:a:0",
-        "-shortest",
-        out_video
-    ]
-    try:
-        tracked_run(cmd, check=True)
-    except Exception:
-        cmd[8] = "aac"
-        tracked_run(cmd, check=True)
-
-    # Also copy to project directory for browser preview
-    proj_remux_video = os.path.join(p_dir, f"remuxed_{base_name}.mp4")
-    shutil.copy2(out_video, proj_remux_video)
-
-    return {
-        "status": "completed",
-        "output_video": out_video,
-        "video_url": f"/projects/{project_id}/{os.path.basename(proj_remux_video)}",
-        "filename": os.path.basename(out_video)
-    }
-
 
 @router.post("/{project_id}/mux-video")
 async def mux_video(project_id: str):

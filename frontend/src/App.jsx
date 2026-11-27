@@ -26,25 +26,37 @@
  *   - ./components/*: Tab content components
  *   - ./contexts/NotificationContext: Notification state
  */
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react';
 import SeparationTab from './components/SeparationTab';
 import DownloaderTab from './components/DownloaderTab';
 import LibraryTab from './components/LibraryTab';
-import AudioStudioTab from './components/AudioStudioTab';
 import MusicAnalyzerTab from './components/MusicAnalyzerTab';
 import NotificationBell from './components/NotificationBell';
+import ErrorBoundary from './components/ErrorBoundary';
 import DiagnosticsPanel from './components/DiagnosticsPanel';
 import { NotificationProvider } from './contexts/NotificationContext';
 import { AudioPlayerProvider } from './contexts/AudioPlayerContext';
+import { LiveEventsProvider, useLiveEvents } from './contexts/LiveEventsContext';
 import AudioPlayer from './components/AudioPlayer';
 import { APP_VERSION, APP_NAME, BACKEND_URL } from './config';
 import { motion, AnimatePresence } from 'framer-motion';
-import { AudioLines, Download, Music, Library, Terminal, X, Trash2, Cpu, Info, AlertCircle, Activity, Sliders, Sparkles } from 'lucide-react';
+import { AudioLines, Download, Music, Library, Terminal, X, Trash2, Cpu, Info, AlertCircle, Activity, Sliders, Sparkles, Zap, Gauge, Loader2 } from 'lucide-react';
 import axios from 'axios';
-import { Toaster } from 'react-hot-toast';
+import toast, { Toaster } from 'react-hot-toast';
+import { ROFORMER_MODELS } from './components/separation/separationConstants';
+import { deviceKey, rebalanceSplit, toIntegerSplit } from './components/gpuSplit';
+
+// Keep the editor and its styles out of the startup bundle.
+const AudioStudioTab = lazy(() => import('./components/AudioStudioTab'));
 
 function AppContent() {
+  const { connected: wsConnected, consoleLogs: wsConsoleLogs } = useLiveEvents();
   const [activeTab, setActiveTab] = useState('separation');
+  const [hasOpenedStudio, setHasOpenedStudio] = useState(false);
+
+  useEffect(() => {
+    if (activeTab === 'studio') setHasOpenedStudio(true);
+  }, [activeTab]);
   const [libraryFileToSeparate, setLibraryFileToSeparate] = useState(null);
   const [libraryFileToAnalyze, setLibraryFileToAnalyze] = useState(null);
   const [bulkSeparateBatchId, setBulkSeparateBatchId] = useState(null);
@@ -91,6 +103,135 @@ function AppContent() {
     }
   };
 
+  const [showGpuModal, setShowGpuModal] = useState(false);
+  const [gpuConfig, setGpuConfig] = useState(null);
+  const [loadSplit, setLoadSplit] = useState(null); // edited { device: percent }; null = unchanged
+  const [savingLoadSplit, setSavingLoadSplit] = useState(false);
+  const [gpuModel, setGpuModel] = useState('tiger');
+  const gpuModelOptions = [{ id: 'tiger', name: 'TIGER' }, ...ROFORMER_MODELS];
+  const gpuModelName = gpuModelOptions.find(model => model.id === gpuModel)?.name || gpuModel;
+
+  const updateGpuLoadSplit = async () => {
+    if (!loadSplit) return;
+    setSavingLoadSplit(true);
+    try {
+      const response = await axios.post(`${BACKEND_URL}/api/gpu-config`, { load_split: loadSplit });
+      setGpuConfig(response.data.config);
+      setLoadSplit(null);
+      toast.success("GPU workload split saved for the next job");
+    } catch (err) {
+      toast.error(err.response?.data?.detail || "Failed to save GPU workload split");
+    } finally {
+      setSavingLoadSplit(false);
+    }
+  };
+
+  const fetchGpuConfig = async () => {
+    try {
+      const response = await axios.get(`${BACKEND_URL}/api/gpu-config`);
+      setGpuConfig(response.data);
+      setLoadSplit(null);
+    } catch (err) {
+      console.error("Failed to fetch GPU config", err);
+    }
+  };
+
+  const updateGpuBatchSize = async (device_str, batch_size) => {
+    try {
+      const response = await axios.post(`${BACKEND_URL}/api/gpu-config`, {
+        device_str,
+        model_id: gpuModel,
+        batch_size: parseInt(batch_size, 10)
+      });
+      setGpuConfig(response.data.config);
+      toast.success(`Updated ${device_str} batch size to ${batch_size}`);
+    } catch (err) {
+      console.error("Failed to update GPU batch size", err);
+      toast.error("Failed to update GPU batch size");
+    }
+  };
+
+  const [benchmarking, setBenchmarking] = useState(false);
+  const [benchmarkDuration, setBenchmarkDuration] = useState(0);
+  const [benchmarkProgress, setBenchmarkProgress] = useState(0);
+  const [benchmarkStep, setBenchmarkStep] = useState("");
+  const [benchmarkResults, setBenchmarkResults] = useState(null);
+  const [benchmarkHistory, setBenchmarkHistory] = useState({});
+  const benchmarkPollRef = useRef(null);
+  const benchmarkStartingRef = useRef(false);
+  const savedBenchmarks = benchmarkHistory[gpuModel] || [];
+  const selectedBenchmark = benchmarkResults?.model_id === gpuModel ? benchmarkResults : savedBenchmarks[0];
+
+  useEffect(() => {
+    if (!showGpuModal && !benchmarking) return;
+    let cancelled = false;
+    const poll = async () => {
+      if (benchmarkStartingRef.current) {
+        benchmarkPollRef.current = setTimeout(poll, 1200);
+        return;
+      }
+      try {
+        const { data } = await axios.get(`${BACKEND_URL}/api/gpu-benchmark`);
+        if (cancelled) return;
+        setBenchmarkHistory(data.history || {});
+        setBenchmarking(Boolean(data.running));
+        setBenchmarkProgress(data.progress || 0);
+        setBenchmarkStep(data.current_step || '');
+        setBenchmarkResults(data.results || null);
+        if (benchmarking && !data.running) {
+          if (data.error) toast.error(`Benchmark failed: ${data.error}`);
+          else if (data.results) {
+            fetchGpuConfig();
+            toast.success('Benchmark completed! Model settings saved and applied.');
+          }
+        }
+        if (data.running) benchmarkPollRef.current = setTimeout(poll, 1200);
+      } catch {
+        if (!cancelled) benchmarkPollRef.current = setTimeout(poll, 3000);
+      }
+    };
+    benchmarkPollRef.current = setTimeout(poll, benchmarking ? 1200 : 0);
+    return () => { cancelled = true; clearTimeout(benchmarkPollRef.current); };
+  }, [showGpuModal, benchmarking]);
+
+  const applySavedBenchmark = async () => {
+    try {
+      const { data } = await axios.post(`${BACKEND_URL}/api/gpu-benchmark/apply`, { model_id: gpuModel });
+      setGpuConfig(data.config);
+      setLoadSplit(null);
+      toast.success(`Saved recommendations applied for ${gpuModelName}`);
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'Failed to apply recommendations');
+    }
+  };
+
+  const runGpuBenchmark = async () => {
+    if (benchmarking || benchmarkStartingRef.current) return;
+    benchmarkStartingRef.current = true;
+    setBenchmarking(true);
+    setBenchmarkProgress(5);
+    setBenchmarkStep("Starting GPU benchmark...");
+    setBenchmarkResults(null);
+
+    try {
+      const start = await axios.post(`${BACKEND_URL}/api/gpu-benchmark`, {
+        model_id: gpuModel,
+        duration: benchmarkDuration,
+        apply_results: true
+      });
+      if (start.data.status !== 'started') toast('A benchmark is already running');
+    } catch (err) {
+      setBenchmarking(false);
+      toast.error(err.response?.data?.detail || "Failed to start benchmark");
+    } finally {
+      benchmarkStartingRef.current = false;
+    }
+  };
+
+  useEffect(() => {
+    fetchGpuConfig();
+  }, []);
+
   const fetchSystemInfo = async () => {
     try {
       const response = await axios.get(`${BACKEND_URL}/api/system-info`);
@@ -109,18 +250,24 @@ function AppContent() {
     }
   };
 
-  // Auto-fetch logs when console is opened
+  // Sync console logs from WebSocket when connected, otherwise fall back to polling
   useEffect(() => {
-    if (showConsole) {
-      fetchConsoleLogs();
-      const interval = setInterval(() => {
-        if (!document.hidden) {
-          fetchConsoleLogs();
-        }
-      }, 3000); // 3s instead of 2s for better efficiency
-      return () => clearInterval(interval);
+    if (wsConnected && showConsole) {
+      setConsoleLogs(wsConsoleLogs);
     }
-  }, [showConsole]);
+  }, [wsConnected, wsConsoleLogs, showConsole]);
+
+  // Auto-fetch logs when console is opened (fallback polling only when WebSocket is disconnected)
+  useEffect(() => {
+    if (!showConsole || wsConnected) return;
+    fetchConsoleLogs();
+    const interval = setInterval(() => {
+      if (!document.hidden) {
+        fetchConsoleLogs();
+      }
+    }, 3000);
+    return () => clearInterval(interval);
+  }, [showConsole, wsConnected]);
 
   // Auto-scroll to bottom when new logs arrive
   useEffect(() => {
@@ -174,7 +321,23 @@ function AppContent() {
 
           {/* Header Actions */}
           <div className="flex items-center space-x-2">
-            {/* GPU/Settings Button */}
+            {/* Batch settings and benchmark */}
+            <motion.button
+              whileHover={{ scale: 1.05 }}
+              whileTap={{ scale: 0.95 }}
+              onClick={() => {
+                fetchGpuConfig();
+                setShowGpuModal(true);
+              }}
+              className="relative flex items-center space-x-1.5 px-2.5 py-1.5 bg-dark-800/80 hover:bg-dark-700 text-xs font-bold text-gray-300 hover:text-emerald-400 rounded-lg border border-white/10 hover:border-emerald-500/40 transition-all group shadow-sm"
+              title="Batch Settings & Benchmark"
+              aria-label="Batch Settings & Benchmark"
+            >
+              <span className="sm:hidden">Batch Settings</span>
+              <span className="hidden sm:inline">Batch Settings & Benchmark</span>
+            </motion.button>
+
+            {/* System Info Button */}
             <motion.button
               whileHover={{ scale: 1.05 }}
               whileTap={{ scale: 0.95 }}
@@ -183,9 +346,9 @@ function AppContent() {
                 fetchSystemInfo();
               }}
               className="relative p-2 bg-dark-800/80 hover:bg-dark-700 rounded-lg border border-white/10 transition-all group"
-              title="System Info & Settings"
+              title="System Info & Diagnostics"
             >
-              <Cpu className="w-5 h-5 text-gray-400 group-hover:text-blue-400 transition-colors" />
+              <Sliders className="w-5 h-5 text-gray-400 group-hover:text-blue-400 transition-colors" />
             </motion.button>
 
             {/* Console Toggle */}
@@ -250,17 +413,19 @@ function AppContent() {
             {...getTabPanelProps('separation')}
             className="glass-card p-6 md:p-8 border border-white/5 bg-gradient-to-b from-dark-800/80 to-dark-900/80 shadow-xl"
           >
-            <SeparationTab
-              isActive={activeTab === 'separation'}
-              libraryFile={libraryFileToSeparate}
-              initialFilePath={libraryFileToSeparate}
-              onFileCleared={() => setLibraryFileToSeparate(null)}
-              onClearInitialFile={() => setLibraryFileToSeparate(null)}
-              externalBatchId={bulkSeparateBatchId}
-              initialBatchId={bulkSeparateBatchId}
-              onExternalBatchConsumed={() => setBulkSeparateBatchId(null)}
-              onClearBatchId={() => setBulkSeparateBatchId(null)}
-            />
+            <ErrorBoundary label="Separation">
+              <SeparationTab
+                isActive={activeTab === 'separation'}
+                libraryFile={libraryFileToSeparate}
+                initialFilePath={libraryFileToSeparate}
+                onFileCleared={() => setLibraryFileToSeparate(null)}
+                onClearInitialFile={() => setLibraryFileToSeparate(null)}
+                externalBatchId={bulkSeparateBatchId}
+                initialBatchId={bulkSeparateBatchId}
+                onExternalBatchConsumed={() => setBulkSeparateBatchId(null)}
+                onClearBatchId={() => setBulkSeparateBatchId(null)}
+              />
+            </ErrorBoundary>
           </motion.div>
 
           {/* Music Analyzer Tab */}
@@ -272,15 +437,17 @@ function AppContent() {
             {...getTabPanelProps('analyzer')}
             className="glass-card p-6 md:p-8 border border-white/5 bg-gradient-to-b from-dark-800/80 to-dark-900/80 shadow-xl"
           >
-            <MusicAnalyzerTab
-              isActive={activeTab === 'analyzer'}
-              libraryFile={libraryFileToAnalyze}
-              initialFilePath={libraryFileToAnalyze}
-              onFileCleared={() => setLibraryFileToAnalyze(null)}
-              onSendToStudio={(_filePath) => {
-                setActiveTab('studio');
-              }}
-            />
+            <ErrorBoundary label="Music Analyzer">
+              <MusicAnalyzerTab
+                isActive={activeTab === 'analyzer'}
+                libraryFile={libraryFileToAnalyze}
+                initialFilePath={libraryFileToAnalyze}
+                onFileCleared={() => setLibraryFileToAnalyze(null)}
+                onSendToStudio={(_filePath) => {
+                  setActiveTab('studio');
+                }}
+              />
+            </ErrorBoundary>
           </motion.div>
 
           {/* Audio Studio Tab */}
@@ -290,9 +457,20 @@ function AppContent() {
             animate={{ opacity: activeTab === 'studio' ? 1 : 0 }}
             transition={{ duration: 0.15 }}
             {...getTabPanelProps('studio')}
-            className="glass-card p-4 md:p-6 border border-white/5 bg-gradient-to-b from-dark-800/80 to-dark-900/80 shadow-xl"
+            className="rounded-xl border border-white/10 overflow-hidden shadow-xl"
           >
-            <AudioStudioTab isActive={activeTab === 'studio'} />
+            {(activeTab === 'studio' || hasOpenedStudio) && (
+              <Suspense fallback={
+                <div role="status" aria-live="polite" className="flex min-h-[320px] items-center justify-center gap-3 bg-[#0c1014] text-sm text-gray-400">
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-gray-600 border-t-amber-400" aria-hidden="true" />
+                  Loading Audio Studio…
+                </div>
+              }>
+                <ErrorBoundary label="Audio Studio">
+                  <AudioStudioTab isActive={activeTab === 'studio'} />
+                </ErrorBoundary>
+              </Suspense>
+            )}
           </motion.div>
 
           {/* Downloader Tab */}
@@ -304,14 +482,16 @@ function AppContent() {
             {...getTabPanelProps('downloader')}
             className="glass-card p-6 md:p-8 border border-white/5 bg-gradient-to-b from-dark-800/80 to-dark-900/80 shadow-xl"
           >
-            <DownloaderTab
-              isActive={activeTab === 'downloader'}
-              analyzingProgress={analyzingProgress}
-              onSeparate={(filePath) => {
-                setLibraryFileToSeparate(filePath);
-                setActiveTab('separation');
-              }}
-            />
+            <ErrorBoundary label="Downloader">
+              <DownloaderTab
+                isActive={activeTab === 'downloader'}
+                analyzingProgress={analyzingProgress}
+                onSeparate={(filePath) => {
+                  setLibraryFileToSeparate(filePath);
+                  setActiveTab('separation');
+                }}
+              />
+            </ErrorBoundary>
           </motion.div>
 
           {/* Library Tab */}
@@ -323,21 +503,23 @@ function AppContent() {
             {...getTabPanelProps('library')}
             className="glass-card p-6 md:p-8 border border-white/5 bg-gradient-to-b from-dark-800/80 to-dark-900/80 shadow-xl"
           >
-            <LibraryTab
-              isActive={activeTab === 'library'}
-              onSeparate={(filePath) => {
-                setLibraryFileToSeparate(filePath);
-                setActiveTab('separation');
-              }}
-              onAnalyze={(filePath) => {
-                setLibraryFileToAnalyze(filePath);
-                setActiveTab('analyzer');
-              }}
-              onBulkSeparate={(batchId) => {
-                setBulkSeparateBatchId(batchId);
-                setActiveTab('separation');
-              }}
-            />
+            <ErrorBoundary label="Library">
+              <LibraryTab
+                isActive={activeTab === 'library'}
+                onSeparate={(filePath) => {
+                  setLibraryFileToSeparate(filePath);
+                  setActiveTab('separation');
+                }}
+                onAnalyze={(filePath) => {
+                  setLibraryFileToAnalyze(filePath);
+                  setActiveTab('analyzer');
+                }}
+                onBulkSeparate={(batchId) => {
+                  setBulkSeparateBatchId(batchId);
+                  setActiveTab('separation');
+                }}
+              />
+            </ErrorBoundary>
           </motion.div>
         </div>
 
@@ -420,6 +602,290 @@ function AppContent() {
                   </>
                 )}
               </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Dual GPU Batch Size Configuration Modal (Live Setting) */}
+        <AnimatePresence>
+          {showGpuModal && (
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+              onClick={() => setShowGpuModal(false)}
+              onKeyDown={(e) => { if (e.key === 'Escape') setShowGpuModal(false); }}
+            >
+              <motion.div
+                role="dialog"
+                aria-modal="true"
+                aria-label="Batch Settings & Benchmark"
+                initial={{ y: 20 }}
+                animate={{ y: 0 }}
+                exit={{ y: 20 }}
+                onClick={(e) => e.stopPropagation()}
+                className="bg-dark-900/95 backdrop-blur-xl border border-emerald-500/30 rounded-2xl shadow-2xl w-full max-w-5xl overflow-hidden max-h-[90vh] flex flex-col"
+              >
+                {/* Modal Header */}
+                <div className="flex items-center justify-between p-5 border-b border-white/10 bg-gradient-to-r from-emerald-950/30 to-dark-800/50 flex-shrink-0">
+                  <div className="flex items-center space-x-3">
+                    <div className="p-2 bg-emerald-500/20 rounded-xl border border-emerald-500/30">
+                      <Cpu className="w-5 h-5 text-emerald-400" />
+                    </div>
+                    <div>
+                      <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                        Batch Settings & Benchmark
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-mono">LIVE</span>
+                      </h3>
+                      <p className="text-xs text-gray-400">Adjust batch sizes and how much of the file each GPU processes</p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setShowGpuModal(false)}
+                    aria-label="Close batch settings"
+                    autoFocus
+                    className="p-1.5 hover:bg-white/10 text-gray-400 hover:text-white rounded-lg transition-all"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                {/* Modal Body - 2 Columns */}
+                <div className="px-5 pt-4 space-y-1">
+                  <label htmlFor="gpu-model" className="block text-xs font-bold text-gray-300">Model for batch settings & benchmark</label>
+                  <select id="gpu-model" value={gpuModel} onChange={event => setGpuModel(event.target.value)} disabled={benchmarking}
+                    className="w-full rounded-xl bg-dark-800 border border-white/10 px-3 py-2 text-sm text-white outline-none focus:border-cyan-400 disabled:opacity-50">
+                    {gpuModelOptions.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
+                  </select>
+                  <p className="text-[11px] text-gray-400">Batch sizes and benchmark results are saved separately for each model.</p>
+                </div>
+                <div className="p-5 overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-5">
+                  {/* Left Column: Device Cards & Workload Split */}
+                  <div className="space-y-4">
+                    <h4 className="text-xs font-black uppercase tracking-wider text-gray-400">1. GPU Devices & Workload Split</h4>
+                    {!gpuConfig?.devices ? (
+                      <div className="py-8 text-center text-gray-400">Loading GPU configurations...</div>
+                    ) : (
+                      gpuConfig.devices.map((device, idx) => {
+                        const currentBs = device.model_batch_sizes?.[gpuModel] ?? device.batch_size ?? 4;
+                        const recommendation = selectedBenchmark?.device_results?.[device.device_str || `cuda:${device.id}`];
+                        return (
+                          <div key={device.id || idx} className="rounded-xl border border-white/10 bg-dark-800/70 p-4 space-y-3">
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center space-x-2">
+                                <span className="px-2 py-0.5 rounded bg-primary-600/30 border border-primary-500/30 text-xs font-mono font-bold text-primary-300">
+                                  {device.device_str || `cuda:${device.id}`}
+                                </span>
+                                <span className="text-sm font-bold text-white">{device.gpu_name}</span>
+                              </div>
+                              <span className="text-xs text-gray-400 font-mono">{device.vram_gb} GB VRAM</span>
+                            </div>
+
+                            <div className="flex items-center justify-between pt-1">
+                              <div>
+                                <span className="text-xs text-gray-300 font-medium">Batch Size:</span>
+                                <p className="text-[11px] text-gray-500">
+                                  {recommendation ? `Measured recommendation: ${recommendation.best_batch_size} (${recommendation.best_speed_x}x speed)` : device.model_batch_sizes?.[gpuModel] ? 'Saved batch size for this model. No measured recommendation yet.' : 'No saved benchmark for this model. Using existing GPU default.'}
+                                </p>
+                              </div>
+
+                              {/* Batch size selector buttons */}
+                              <div className="flex items-center gap-1.5 bg-dark-900 p-1 rounded-xl border border-white/10">
+                                {[1, 2, 4, 8].map((val) => (
+                                  <button
+                                    key={val}
+                                    disabled={benchmarking}
+                                    onClick={() => updateGpuBatchSize(device.device_str || `cuda:${device.id}`, val)}
+                                    className={`px-3 py-1 text-xs font-bold rounded-lg transition-all ${
+                                      currentBs === val
+                                        ? "bg-emerald-600 text-white shadow-lg shadow-emerald-600/30 scale-105"
+                                        : "text-gray-400 hover:text-white hover:bg-white/5"
+                                    }`}
+                                  >
+                                    {val}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+
+                    {gpuConfig?.devices?.length >= 2 && (() => {
+                      const devices = gpuConfig.devices;
+                      const keys = devices.map(deviceKey);
+                      const savedSplit = toIntegerSplit(Object.fromEntries(devices.map((d) => [deviceKey(d), d.load_percent])));
+                      const split = loadSplit ?? savedSplit;
+                      return (
+                        <div className="rounded-xl border border-emerald-500/20 bg-dark-800/70 p-4 space-y-3">
+                          <div className="flex items-center justify-between">
+                            <span className="text-sm font-bold text-white">GPU workload split</span>
+                            <span className="text-xs font-mono text-emerald-300">{keys.map((key) => `${split[key]}%`).join(' / ')}</span>
+                          </div>
+                          {devices.map((device, index) => {
+                            const key = keys[index];
+                            return (
+                              <div key={key} className="space-y-1">
+                                <div className="flex justify-between gap-3 text-xs text-gray-300">
+                                  <label htmlFor={`gpu-split-${index}`}>{key} · {device.gpu_name}</label>
+                                  <span>{split[key]}% · {Math.round(60 * split[key] / 100)} min of 60</span>
+                                </div>
+                                <input
+                                  id={`gpu-split-${index}`}
+                                  type="range" min="1" max={100 - (keys.length - 1)} step="1"
+                                  aria-label={`File percentage for ${key} (${device.gpu_name})`}
+                                  value={split[key]}
+                                  onChange={(event) => setLoadSplit(rebalanceSplit(split, key, Number(event.target.value)))}
+                                  disabled={savingLoadSplit}
+                                  className="w-full accent-emerald-500"
+                                />
+                              </div>
+                            );
+                          })}
+                          <p className="text-[11px] text-gray-400">Example for a one-hour file. Each GPU processes one continuous part. Moving one slider rebalances the others so the total stays 100%. The initial split is suggested from VRAM; adjust it to balance finishing times.</p>
+                          {gpuConfig.load_recommendations?.map(recommendation => (
+                            <button key={recommendation.model} disabled={savingLoadSplit}
+                              onClick={() => setLoadSplit(toIntegerSplit(Object.fromEntries(keys.map((key) => [key, recommendation.load_split[key]]))))}
+                              className="block text-xs text-emerald-300 hover:text-emerald-200 disabled:opacity-40">
+                              Use {recommendation.model} recommendation: {keys.map((key) => recommendation.load_split[key]).join('% / ')}%
+                            </button>
+                          ))}
+                          {!!gpuConfig.load_recommendations?.length && <p className="text-[11px] text-gray-500">Suggestions use finishing times from the latest completed run, including model loading. Click Save split to apply.</p>}
+                          <button onClick={updateGpuLoadSplit} disabled={savingLoadSplit || loadSplit === null}
+                            className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold disabled:opacity-40">
+                            {savingLoadSplit ? "Saving…" : "Save split"}
+                          </button>
+                        </div>
+                      );
+                    })()}
+                  </div>
+
+                  {/* Right Column: Benchmark & Auto-Tune & Pipeline Architecture */}
+                  <div className="space-y-4">
+                    <h4 className="text-xs font-black uppercase tracking-wider text-gray-400">2. Performance Benchmark & Auto-Tune</h4>
+                    {/* Benchmark & Auto-Tune Fastest Settings */}
+                    <div className="rounded-xl border border-cyan-500/30 bg-dark-800/80 p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                            <Gauge className="w-4 h-4 text-cyan-400" />
+                            Benchmark & Auto-Tune
+                          </h4>
+                          <p className="text-[11px] text-gray-400">
+                            Tests {gpuModelName} across batch sizes using benchmark.mp4/webm.
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <select
+                            value={benchmarkDuration}
+                            onChange={(e) => setBenchmarkDuration(Number(e.target.value))}
+                            disabled={benchmarking}
+                            className="rounded-xl bg-dark-900 border border-white/10 px-2.5 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
+                          >
+                            <option value={0}>Full File (20+ min)</option>
+                            <option value={300}>5 Minutes</option>
+                            <option value={60}>1 Minute</option>
+                          </select>
+                          <button
+                            onClick={runGpuBenchmark}
+                            disabled={benchmarking}
+                            className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-cyan-600 to-emerald-600 hover:from-cyan-500 hover:to-emerald-500 text-white text-xs font-bold shadow-lg shadow-cyan-600/20 disabled:opacity-50 transition-all"
+                          >
+                            {benchmarking ? (
+                              <>
+                                <Loader2 className="w-4 h-4 animate-spin text-cyan-200" />
+                                <span>Testing…</span>
+                              </>
+                            ) : (
+                              <>
+                                <Zap className="w-4 h-4 text-amber-300" />
+                                <span>Run Benchmark</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+
+                      {benchmarking && (
+                        <div className="rounded-lg bg-dark-900/90 p-3 border border-white/5 space-y-2">
+                          <div className="flex justify-between text-xs text-gray-300">
+                            <span className="font-mono text-cyan-300">{benchmarkStep || "Testing..."}</span>
+                            <span className="font-bold">{benchmarkProgress}%</span>
+                          </div>
+                          <div className="h-2 rounded-full bg-dark-950 overflow-hidden">
+                            <div
+                              className="h-full bg-gradient-to-r from-cyan-500 to-emerald-400 transition-all duration-300 rounded-full"
+                              style={{ width: `${benchmarkProgress}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      {selectedBenchmark && !benchmarking && (
+                        <div className="rounded-lg bg-dark-900/90 p-3 border border-emerald-500/20 space-y-2 text-xs">
+                          <p className="font-bold text-emerald-300 flex items-center gap-1.5">
+                            Saved recommendations for {gpuModelName}
+                          </p>
+                          <p className="text-[11px] text-gray-400">
+                            {new Date(selectedBenchmark.timestamp * 1000).toLocaleString()} · {selectedBenchmark.test_duration_seconds}s audio · {savedBenchmarks.length} saved run{savedBenchmarks.length === 1 ? '' : 's'}
+                          </p>
+                          <div className="grid gap-2 sm:grid-cols-2">
+                            {Object.entries(selectedBenchmark.device_results || {}).map(([dev, info]) => (
+                              <div key={dev} className="rounded-md bg-dark-800/80 p-2 border border-white/5">
+                                <span className="font-mono font-bold text-white block">{dev} ({info.gpu_name})</span>
+                                <div className="flex justify-between mt-1 text-[11px] text-gray-400">
+                                  <span>Fastest Batch: <strong className="text-emerald-300">{info.best_batch_size}</strong></span>
+                                  <span className="text-cyan-300">{info.best_speed_x}x speed</span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                          {selectedBenchmark.optimal_split && (
+                            <div className="flex justify-between items-center text-[11px] text-gray-300 pt-1 border-t border-white/5">
+                              <span>Optimal Synchronous Workload:</span>
+                              <span className="font-mono font-bold text-emerald-300">
+                                {Object.entries(selectedBenchmark.optimal_split).map(([dev, pct]) => `${dev}: ${pct}%`).join(" | ")}
+                              </span>
+                            </div>
+                          )}
+                          <button onClick={applySavedBenchmark} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold">Apply saved recommendations</button>
+                          {savedBenchmarks.length > 1 && <details className="text-gray-400">
+                            <summary className="cursor-pointer">Previous benchmarks</summary>
+                            {savedBenchmarks.slice(1).map((run, index) => <p key={`${run.timestamp}-${index}`} className="pt-1">
+                              {new Date(run.timestamp * 1000).toLocaleString()} — {Object.entries(run.device_results || {}).map(([dev, info]) => `${dev}: batch ${info.best_batch_size}, ${info.best_speed_x}x`).join(' | ')}
+                            </p>)}
+                          </details>}
+                        </div>
+                      )}
+                      {!selectedBenchmark && !benchmarking && <p className="text-xs text-gray-400">No benchmark saved for {gpuModelName}. Run a benchmark to measure recommended batch sizes.</p>}
+                    </div>
+
+                    <div className="rounded-xl bg-blue-500/10 border border-blue-500/20 p-3.5 text-xs text-blue-300 space-y-2">
+                      <p className="font-bold flex items-center gap-1.5 text-sm">
+                        💡 Dual-GPU Multi-Stem Pipeline
+                      </p>
+                      <p className="text-gray-300 leading-relaxed">
+                        TIGER, Roformer, Demucs, and Spleeter use the saved workload split to divide the source audio into parallel contiguous workloads.
+                      </p>
+                      <p className="text-gray-400 leading-relaxed">
+                        Each GPU processes its piece with its selected batch size. The synchronous workload split balances completion times so both cards finish together.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Modal Footer */}
+                <div className="flex justify-end p-4 border-t border-white/10 bg-dark-950/50">
+                  <button
+                    onClick={() => setShowGpuModal(false)}
+                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl transition-all shadow-lg"
+                  >
+                    Done
+                  </button>
+                </div>
+              </motion.div>
             </motion.div>
           )}
         </AnimatePresence>
@@ -723,11 +1189,13 @@ ${Object.entries(systemInfo.packages)
 
 function App() {
   return (
-    <NotificationProvider>
-      <AudioPlayerProvider>
-        <AppContent />
-      </AudioPlayerProvider>
-    </NotificationProvider>
+    <LiveEventsProvider>
+      <NotificationProvider>
+        <AudioPlayerProvider>
+          <AppContent />
+        </AudioPlayerProvider>
+      </NotificationProvider>
+    </LiveEventsProvider>
   );
 }
 

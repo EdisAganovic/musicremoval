@@ -16,9 +16,12 @@
       "supports_h264_nvenc": true,
       "recommended_preset": "p4",
       "recommended_tune": "hq",
+      "batch_size": 2,
+      "model_batch_sizes": {},
       "id": 0,
       "device_str": "cuda:0",
-      "compute_capability": "12.0"
+      "compute_capability": "12.0",
+      "load_percent": 55
     },
     {
       "gpu_name": "NVIDIA GeForce RTX 3080",
@@ -31,9 +34,12 @@
       "supports_h264_nvenc": true,
       "recommended_preset": "p4",
       "recommended_tune": "hq",
+      "batch_size": 2,
+      "model_batch_sizes": {},
       "id": 1,
       "device_str": "cuda:1",
-      "compute_capability": "8.6"
+      "compute_capability": "8.6",
+      "load_percent": 45
     }
   ],
   "nvenc_engines": 2,
@@ -44,6 +50,9 @@
   "supports_h264_nvenc": true,
   "recommended_preset": "p4",
   "recommended_tune": "hq",
+  "benchmark_history": {},
+  "batch_size": 2,
+  "model_batch_sizes": {},
   "id": 0,
   "device_str": "cuda:0",
   "compute_capability": "12.0"

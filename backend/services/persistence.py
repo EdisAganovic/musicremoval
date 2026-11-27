@@ -2,6 +2,8 @@
 JSON data loading and saving logic for persistence.
 """
 import os
+import asyncio
+import threading
 import json
 import time
 import uuid
@@ -11,11 +13,12 @@ from colorama import Fore, Style
 
 from core.constants import (
     LIBRARY_FILE, QUEUE_FILE, NOTIFICATIONS_FILE, 
-    METADATA_CACHE_FILE, TASKS_FILE, MAX_LOGS, MAX_NOTIFICATIONS
+    METADATA_CACHE_FILE, HASH_CACHE_FILE, TASKS_FILE, MAX_LOGS, MAX_NOTIFICATIONS
 )
 from core.state import (
     tasks, tasks_lock, download_queue, download_queue_lock,
     notifications, notifications_lock, metadata_cache, metadata_cache_lock,
+    hash_cache, hash_cache_lock,
     console_logs, console_logs_lock, active_downloads, active_downloads_lock
 )
 from utils.file_ops import safe_makedirs
@@ -55,6 +58,7 @@ def init_data_directory():
         "download_queue.json": [],
         "notifications.json": [],
         "metadata_cache.json": {},
+        "hash_cache.json": {},
         "tasks.json": {}
     }
 
@@ -260,6 +264,12 @@ def save_to_library(task_data):
         if "file_path" in task_data and task_data["file_path"]:
             task_data["file_path"] = os.path.abspath(os.path.normpath(task_data["file_path"]))
 
+        # Compute and persist SHA-512 content hash for reliable rename tracking
+        if not task_data.get("sha512"):
+            first_file = (task_data.get("result_files") or [None])[0]
+            if first_file and os.path.isfile(first_file):
+                task_data["sha512"] = compute_file_sha512(first_file)
+
         task_id = task_data.get("task_id")
         task_url = task_data.get("url")
 
@@ -320,10 +330,21 @@ def get_full_library():
         changed = False
         for item in library:
             res_files = item.get("result_files", [])
-            if res_files and res_files[0] and os.path.exists(res_files[0]):
+            first_path = res_files[0] if (res_files and res_files[0]) else None
+
+            if first_path and os.path.exists(first_path):
+                # Backfill SHA-512 if missing so future renames can be tracked
+                if not item.get("sha512") and os.path.isfile(first_path):
+                    item["sha512"] = compute_file_sha512(first_path)
+                    changed = True
                 valid_items.append(item)
             else:
-                changed = True
+                # File path missing on disk. Keep entry if item has sha512 or separation metadata
+                # so scan_library() can re-link it if the user renamed or moved the file on disk!
+                if item.get("sha512") and first_path:
+                    valid_items.append(item)
+                else:
+                    changed = True
 
         if changed:
             with open(LIBRARY_FILE, "w", encoding="utf-8") as f:
@@ -632,3 +653,93 @@ def get_file_metadata_cached(file_path):
         save_metadata_cache()
 
     return metadata
+
+
+# ============== SHA-512 Content Hash Cache Helpers ==============
+
+_hash_cache_io_lock = threading.Lock()
+
+
+def load_hash_cache():
+    """Loads SHA-512 hash cache from disk."""
+    with _hash_cache_io_lock:
+        hash_cache.clear()
+        if os.path.exists(HASH_CACHE_FILE) and os.path.getsize(HASH_CACHE_FILE) > 0:
+            try:
+                with open(HASH_CACHE_FILE, "r", encoding="utf-8") as f:
+                    loaded = json.load(f)
+                if isinstance(loaded, dict):
+                    hash_cache.update(loaded)
+                print(f"{Fore.CYAN}Loaded hash cache with {len(hash_cache)} entries{Style.RESET_ALL}")
+            except (json.JSONDecodeError, OSError, IOError):
+                pass
+
+
+async def load_hash_cache_async():
+    """Loads SHA-512 hash cache without blocking the event loop."""
+    await asyncio.to_thread(load_hash_cache)
+
+
+def save_hash_cache():
+    """Saves SHA-512 hash cache to disk (thread-safe)."""
+    with _hash_cache_io_lock:
+        try:
+            cache_copy = dict(hash_cache)
+            tmp = HASH_CACHE_FILE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(cache_copy, f)
+            os.replace(tmp, HASH_CACHE_FILE)
+        except (OSError, IOError, TypeError) as e:
+            print(f"Error saving hash cache: {e}")
+
+
+async def save_hash_cache_async():
+    """Saves SHA-512 hash cache without blocking the event loop."""
+    await asyncio.to_thread(save_hash_cache)
+
+
+def compute_file_sha512(file_path: str) -> Optional[str]:
+    """
+    Computes or retrieves cached SHA-512 hex digest of a file.
+    Fast chunked streaming (1MB buffers) ensures low memory footprint.
+    Cached by `<abs_path>:<mtime>:<size>`.
+    """
+    if not file_path:
+        return None
+    abs_path = os.path.abspath(file_path)
+    if not os.path.isfile(abs_path):
+        return None
+
+    try:
+        stat = os.stat(abs_path)
+        cache_key = f"{abs_path}:{stat.st_mtime}:{stat.st_size}"
+    except (OSError, ValueError):
+        cache_key = abs_path
+
+    # Check memory cache
+    if cache_key in hash_cache:
+        return hash_cache[cache_key]
+
+    # Calculate sha512
+    import hashlib
+    hasher = hashlib.sha512()
+    try:
+        with open(abs_path, "rb") as f:
+            while chunk := f.read(1024 * 1024):
+                hasher.update(chunk)
+        sha_hex = hasher.hexdigest()
+    except (OSError, IOError) as e:
+        print(f"Error computing SHA-512 for {abs_path}: {e}")
+        return None
+
+    # Drop stale entries for this path (older mtime/size) before inserting
+    with _hash_cache_io_lock:
+        prefix = abs_path + ":"
+        for stale in [k for k in hash_cache if k.startswith(prefix) and k != cache_key]:
+            hash_cache.pop(stale, None)
+        hash_cache[cache_key] = sha_hex
+
+    # Persist right away: hashing a file is far costlier than one small JSON write
+    save_hash_cache()
+
+    return sha_hex

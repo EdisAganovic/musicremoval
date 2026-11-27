@@ -70,6 +70,7 @@ data/library.json
 data/metadata_cache.json
 data/notifications.json
 data/tasks.json
+data/studio_export_jobs.json
 data/video.json
 
 # Logs & Credentials

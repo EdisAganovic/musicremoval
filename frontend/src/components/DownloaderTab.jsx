@@ -47,15 +47,24 @@
  *   - framer-motion: Animations
  *   - lucide-react: Icons
  */
-import { useState, useEffect, memo } from 'react';
+import { useState, useEffect, useRef, memo } from 'react';
 import axios from 'axios';
 import { BACKEND_URL } from '../config';
 import { useAudioPlayer } from '../contexts/AudioPlayerContext';
+import { useLiveEvents } from '../contexts/LiveEventsContext';
 import { Download, Youtube, CheckCircle, AlertCircle, Video, Music, Loader2, Link, Search, List, Trash2, Play, Pause, X, AudioLines, Folder } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'react-hot-toast';
 
+import { DownloadQueueList } from './downloader/DownloadQueueList.jsx';
+import { ActiveDownloadsList } from './downloader/ActiveDownloadsList.jsx';
+import { PlaylistConfirmModal, DownloadStatusFeedback } from './downloader/DownloadFeedbackModals.jsx';
+import { VideoPreviewCard } from './downloader/VideoPreviewCard.jsx';
+
+
+
 const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress, onSeparate }) => {
+    const { connected: wsConnected, tasks: wsTasks, queue: wsQueue, queueProcessing: wsQueueProcessing } = useLiveEvents();
     const [url, setUrl] = useState('');
     const [taskId, setTaskId] = useState(null);
     const [status, setStatus] = useState(null);
@@ -90,6 +99,8 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
     const [queue, setQueue] = useState([]);
     const [queueProcessing, setQueueProcessing] = useState(false);
     const [autoSeparate, setAutoSeparate] = useState(false);
+    const onSeparateRef = useRef(onSeparate);
+    useEffect(() => { onSeparateRef.current = onSeparate; }, [onSeparate]);
     const [showQueue, setShowQueue] = useState(true);
     const [showV2Queue, setShowV2Queue] = useState(false);
     const [currentTaskId, setCurrentTaskId] = useState(null);
@@ -158,13 +169,60 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
     }, [isActive, isAnalyzing, status]);
 
     // Polling effect
+    // Live WebSocket updates for active download task
+    useEffect(() => {
+        if (!wsConnected || !taskId || status !== 'processing') return;
+        const data = wsTasks?.[taskId];
+        if (!data) return;
+
+        setProgress(data.progress || 0);
+        setStatus(data.status);
+        setCurrentStep(data.current_step || 'Downloading...');
+        if (data.download_info) {
+            setDownloadInfo({
+                speed: data.download_info.speed || '',
+                eta: data.download_info.eta || '',
+                filename: data.download_info.filename || '',
+                playlist_index: data.download_info.playlist_index || null,
+                playlist_count: data.download_info.playlist_count || null,
+            });
+        }
+
+        if (data.status === 'completed' || data.status === 'failed' || data.status === 'error' || data.status === 'cancelled') {
+            setTaskId(null);
+            setCurrentTaskId(null);
+
+            if (data.status === 'completed') {
+                setStatus('completed');
+                const completedPath = data.result_files?.[0] || data.download_info?.filename || null;
+                if (completedPath) {
+                    setLastCompletedFile(completedPath);
+                    const fn = completedPath.split(/[\\/]/).pop();
+                    toast.success(`Downloaded: ${fn}`);
+                    if (autoSeparate) {
+                        onSeparateRef.current?.(completedPath);
+                    }
+                }
+            } else if (data.status === 'failed' || data.status === 'error') {
+                const errText = data.current_step || "Download failed. Please check the video URL.";
+                setStatus(null);
+                setError(errText);
+                toast.error(errText);
+            } else if (data.status === 'cancelled') {
+                setStatus(null);
+                toast.info("Download cancelled");
+            }
+        }
+    }, [wsConnected, wsTasks, taskId, status, autoSeparate]);
+
     useEffect(() => {
         let interval;
         let consecutiveErrors = 0;
         const MAX_CONSECUTIVE_ERRORS = 10;
         let currentPollingTaskId = taskId; // Capture taskId at effect start
+        let inFlight = false;
 
-        if (taskId && (status === 'processing')) {
+        if (!wsConnected && taskId && (status === 'processing')) {
             interval = setInterval(async () => {
                 // Only poll if taskId hasn't changed
                 if (currentPollingTaskId !== taskId) {
@@ -173,7 +231,8 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
                 }
 
                 // Skip while tab is hidden to save resources; next visible tick catches up
-                if (document.hidden) return;
+                if (document.hidden || inFlight) return;
+                inFlight = true;
 
                 try {
                     const response = await axios.get(
@@ -211,7 +270,7 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
                                 const fn = completedPath.split(/[\\/]/).pop();
                                 toast.success(`Downloaded: ${fn}`);
                                 if (autoSeparate) {
-                                    onSeparate?.(completedPath);
+                                    onSeparateRef.current?.(completedPath);
                                 }
                             }
                         } else if (data.status === 'failed' || data.status === 'error') {
@@ -227,11 +286,13 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
                 } catch (err) {
                     consecutiveErrors++;
 
-                    // Treat 404 as task completion only after several retries
-                    // (prevents race conditions during server reloads)
+                    // A persistent 404 means the backend no longer knows this task (e.g. it
+                    // restarted). Retry briefly for reload races, then report it as lost
+                    // instead of claiming success.
                     if (err.response?.status === 404) {
                         if (consecutiveErrors > 10) {
-                            setStatus("completed");
+                            setError("Download not found on the backend (it may have restarted). Please try again.");
+                            setStatus("error");
                             setTaskId(null);
                             clearInterval(interval);
                         }
@@ -243,17 +304,28 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
                         setStatus("error");
                         clearInterval(interval);
                     }
+                } finally {
+                    inFlight = false;
                 }
             }, 800); // Poll every 800ms for fast responsive updates without main-thread choking
         }
         return () => {
             clearInterval(interval);
         };
-    }, [taskId, status, autoSeparate]);
+    }, [wsConnected, taskId, status, autoSeparate]);
 
-    // Queue polling effect
+    // Sync queue from WebSocket when connected
+    useEffect(() => {
+        if (wsConnected) {
+            setQueue(wsQueue);
+            setQueueProcessing(wsQueueProcessing);
+        }
+    }, [wsConnected, wsQueue, wsQueueProcessing]);
+
+    // Queue polling effect (fallback only when WebSocket is disconnected)
     useEffect(() => {
         fetchSettings();
+        if (wsConnected) return;
 
         const queueInterval = setInterval(async () => {
             if (document.hidden || !isActive) return;
@@ -264,7 +336,7 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
             }
         }, 3000);
         return () => clearInterval(queueInterval);
-    }, [isActive]);
+    }, [isActive, wsConnected]);
 
     // Active downloads polling effect
     const fetchActiveDownloads = async () => {
@@ -507,8 +579,10 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
             // Always keep the selection valid for the CURRENT tab: re-select when
             // there is no remembered format, or when the current selection is not
             // part of this tab's format list (e.g. switching video -> audio).
-            if (finalFormats.length > 0 && (!lastVideoId || !finalFormats.some(f => f.format_id === selectedFormatId))) {
-                setSelectedFormatId(finalFormats[finalFormats.length - 1].format_id);
+            if (finalFormats.length > 0) {
+                setSelectedFormatId(prev => (lastVideoId && finalFormats.some(f => f.format_id === prev))
+                    ? prev
+                    : finalFormats[finalFormats.length - 1].format_id);
             }
         }
     }, [format, videoInfo, lastVideoId]);
@@ -735,215 +809,23 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
                 </div>
 
                 {/* Video Preview Info */}
-                <AnimatePresence>
-                    {videoInfo && (
-                        <motion.div
-                            initial={{ opacity: 0, height: 0 }}
-                            animate={{ opacity: 1, height: 'auto' }}
-                            exit={{ opacity: 0, height: 0 }}
-                            className="bg-dark-800/50 rounded-2xl border border-white/5 overflow-hidden backdrop-blur-sm"
-                        >
-                            {isPlaylist ? (
-                                /* Playlist View */
-                                <div className="p-4">
-                                    <div className="flex items-center space-x-3 mb-3">
-                                        <div className="p-2 bg-red-600/20 rounded-lg">
-                                            <List className="w-5 h-5 text-red-400" />
-                                        </div>
-                                        <div>
-                                            <h4 className="text-white font-bold text-lg">{videoInfo.title}</h4>
-                                            <p className="text-xs text-gray-500">{playlistVideos.length} videos detected</p>
-                                        </div>
-                                    </div>
-
-                                    {/* Subfolder input (moved to common area below) */}
-
-                                    {/* Select All / None */}
-                                    <div className="flex items-center justify-between mb-3">
-                                        <div className="flex items-center space-x-2 text-xs text-gray-500">
-                                            <input
-                                                type="checkbox"
-                                                checked={selectedPlaylistVideos.length === playlistVideos.length}
-                                                onChange={(e) => {
-                                                    if (e.target.checked) {
-                                                        setSelectedPlaylistVideos(playlistVideos.map(v => v.id));
-                                                    } else {
-                                                        setSelectedPlaylistVideos([]);
-                                                    }
-                                                }}
-                                                className="rounded border-gray-600 bg-dark-700 text-primary-500 focus:ring-primary-500"
-                                            />
-                                            <span>{selectedPlaylistVideos.length} / {playlistVideos.length} selected</span>
-                                        </div>
-                                        <div className="flex items-center space-x-2">
-                                            <button
-                                                onClick={() => setSelectedPlaylistVideos(playlistVideos.map(v => v.id))}
-                                                className="px-3 py-1 text-xs font-bold text-gray-400 hover:text-white bg-dark-800 hover:bg-dark-700 rounded"
-                                            >
-                                                All
-                                            </button>
-                                            <button
-                                                onClick={() => setSelectedPlaylistVideos([])}
-                                                className="px-3 py-1 text-xs font-bold text-gray-400 hover:text-white bg-dark-800 hover:bg-dark-700 rounded"
-                                            >
-                                                None
-                                            </button>
-                                        </div>
-                                    </div>
-
-                                    {/* Video List */}
-                                    <div className="max-h-64 overflow-y-auto space-y-2 pr-2">
-                                        {playlistVideos.map((video, idx) => (
-                                            <div
-                                                key={`playlist-video-${video.id || idx}-${idx}`}
-                                                className={`flex items-center space-x-3 p-2 rounded-lg border ${selectedPlaylistVideos.includes(video.id)
-                                                    ? 'bg-primary-600/10 border-primary-500/30'
-                                                    : 'bg-dark-900/50 border-white/5'
-                                                    }`}
-                                            >
-                                                <input
-                                                    type="checkbox"
-                                                    checked={selectedPlaylistVideos.includes(video.id)}
-                                                    onChange={(e) => {
-                                                        if (e.target.checked) {
-                                                            setSelectedPlaylistVideos([...selectedPlaylistVideos, video.id]);
-                                                        } else {
-                                                            setSelectedPlaylistVideos(selectedPlaylistVideos.filter(id => id !== video.id));
-                                                        }
-                                                    }}
-                                                    className="rounded border-gray-600 bg-dark-700 text-primary-500 focus:ring-primary-500"
-                                                />
-                                                {video.thumbnail ? (
-                                                    <img
-                                                        src={video.thumbnail}
-                                                        alt={video.title}
-                                                        className="w-16 h-12 rounded object-cover flex-shrink-0"
-                                                    />
-                                                ) : (
-                                                    <div className="w-16 h-12 rounded bg-dark-800 flex items-center justify-center flex-shrink-0">
-                                                        <Video className="w-6 h-6 text-gray-600" />
-                                                    </div>
-                                                )}
-                                                <div className="flex-1 min-w-0">
-                                                    <p className="text-white text-sm font-medium truncate">{video.title}</p>
-                                                    <p className="text-xs text-gray-500">{video.duration || 'N/A'}</p>
-                                                </div>
-                                            </div>
-                                        ))}
-                                    </div>
-                                </div>
-                            ) : (
-                                /* Single Video View */
-                                <div className="flex p-4 space-x-4">
-                                    <div className="w-32 h-20 bg-dark-900 rounded-lg overflow-hidden flex-shrink-0 border border-white/5">
-                                        {videoInfo.thumbnail ? (
-                                            <img src={videoInfo.thumbnail} alt="Thumbnail" className="w-full h-full object-cover" />
-                                        ) : (
-                                            <div className="w-full h-full flex items-center justify-center">
-                                                <Video className="w-8 h-8 text-gray-600" />
-                                            </div>
-                                        )}
-                                    </div>
-                                    <div className="flex-1 min-w-0">
-                                        <div className="flex items-center space-x-2 mb-1">
-                                            {/* Show video ID badge only for YouTube */}
-                                            {videoInfo.id && videoInfo.is_youtube && (
-                                                <span className="text-[10px] font-mono text-primary-400 bg-primary-600/20 px-2 py-0.5 rounded">
-                                                    [{videoInfo.id}]
-                                                </span>
-                                            )}
-                                            {/* Show platform badge for non-YouTube */}
-                                            {videoInfo.platform && !videoInfo.is_youtube && (
-                                                <span className="text-[10px] font-mono text-blue-400 bg-blue-600/20 px-2 py-0.5 rounded capitalize">
-                                                    {videoInfo.platform}
-                                                </span>
-                                            )}
-                                            <h4 className="text-white font-bold truncate leading-tight flex-1">{videoInfo.title}</h4>
-                                        </div>
-
-                                        {format === 'audio' ? (
-                                            <div className="mt-3 rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
-                                                Best available audio will be downloaded and converted to MP3.
-                                            </div>
-                                        ) : (
-                                            <div className="mt-3 space-y-2">
-                                                <label className="text-[10px] uppercase tracking-widest text-gray-500 font-black">Choose Resolution / Quality</label>
-                                                <select
-                                                    value={selectedFormatId}
-                                                    onChange={(e) => setSelectedFormatId(e.target.value)}
-                                                    className="w-full bg-dark-900 text-white text-xs border border-white/10 rounded-lg px-3 py-2 outline-none focus:border-red-500/50 transition-colors"
-                                                >
-                                                    {availableFormats.map((f, idx) => (
-                                                        <option key={`format-${f.format_id || idx}-${idx}`} value={f.format_id}>
-                                                            {f.label} {f.filesize ? `(${(f.filesize / 1024 / 1024).toFixed(1)} MB)` : ''}
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                            </div>
-                                        )}
-
-                                        {/* Remembered format only applies to video selections. */}
-                                        {format === 'video' && <div className="mt-3 flex items-center space-x-2">
-                                            <input
-                                                type="checkbox"
-                                                id="remember-format"
-                                                checked={rememberFormat}
-                                                onChange={(e) => setRememberFormat(e.target.checked)}
-                                                className="w-4 h-4 rounded border-gray-600 bg-dark-700 text-primary-500 focus:ring-primary-500 focus:ring-2 cursor-pointer"
-                                            />
-                                            <label
-                                                htmlFor="remember-format"
-                                                className="text-xs font-medium text-gray-300 cursor-pointer select-none"
-                                                title="Save selected format for this video ID"
-                                            >
-                                                Remember format for this video
-                                            </label>
-                                            {rememberFormat && (() => {
-                                                try {
-                                                    const videoId = url ? new URLSearchParams(new URL(url).search).get('v') : null;
-                                                    return lastVideoId === (videoId || videoInfo?.id);
-                                                } catch {
-                                                    return false;
-                                                }
-                                            })() && (
-                                                    <CheckCircle className="w-3 h-3 text-emerald-400" />
-                                                )}
-                                        </div>}
-                                    </div>
-                                </div>
-                            )}
-                            
-                            {/* Subfolder input - common for both playlist and single */}
-                            <div className="px-4 pb-4">
-                                <div className="bg-dark-900/60 rounded-xl p-3 border border-white/5">
-                                    <label className="text-[10px] uppercase tracking-widest text-gray-500 font-black flex items-center space-x-1 mb-1.5">
-                                        <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" /></svg>
-                                        <span>Save to subfolder inside <span className="text-gray-400">download/</span></span>
-                                    </label>
-                                    <div className="flex items-center space-x-2">
-                                        <span className="text-gray-600 text-xs font-mono flex-shrink-0">download /</span>
-                                        <input
-                                            type="text"
-                                            value={subfolder}
-                                            onChange={(e) => setSubfolder(e.target.value)}
-                                            placeholder="folder-name  (leave blank for no subfolder)"
-                                            className="flex-1 bg-dark-800 text-white text-sm border border-white/10 rounded-lg px-3 py-1.5 outline-none focus:border-blue-500/50 placeholder-gray-600 transition-colors font-mono"
-                                        />
-                                        {subfolder && (
-                                            <button
-                                                onClick={() => setSubfolder('')}
-                                                className="p-1.5 text-gray-500 hover:text-white hover:bg-white/10 rounded-lg transition-all flex-shrink-0"
-                                                title="Clear subfolder (save directly to download/)"
-                                            >
-                                                <X className="w-3.5 h-3.5" />
-                                            </button>
-                                        )}
-                                    </div>
-                                </div>
-                            </div>
-                        </motion.div>
-                    )}
-                </AnimatePresence>
+                <VideoPreviewCard
+                    videoInfo={videoInfo}
+                    isPlaylist={isPlaylist}
+                    playlistVideos={playlistVideos}
+                    selectedPlaylistVideos={selectedPlaylistVideos}
+                    setSelectedPlaylistVideos={setSelectedPlaylistVideos}
+                    format={format}
+                    selectedFormatId={selectedFormatId}
+                    setSelectedFormatId={setSelectedFormatId}
+                    availableFormats={availableFormats}
+                    rememberFormat={rememberFormat}
+                    setRememberFormat={setRememberFormat}
+                    lastVideoId={lastVideoId}
+                    url={url}
+                    subfolder={subfolder}
+                    setSubfolder={setSubfolder}
+                />
 
                 {/* Format Selector - Toggle Style */}
                 <div className="flex justify-center p-1 bg-dark-900/50 rounded-xl w-fit mx-auto border border-white/5 backdrop-blur-sm">
@@ -1041,497 +923,57 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
                 )}
             </AnimatePresence>
 
-            {/* Current Download Progress Card */}
-            <AnimatePresence>
-                {taskId && (
-                    <motion.div
-                        initial={{ opacity: 0, y: -20 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -20 }}
-                        className="bg-gradient-to-r from-red-900/20 to-primary-900/20 border border-red-500/20 rounded-2xl overflow-hidden backdrop-blur-sm"
-                    >
-                        <div className="p-4 border-b border-red-500/10 flex items-center justify-between">
-                            <div className="flex items-center space-x-3">
-                                <div className="p-2 bg-red-600/20 rounded-lg">
-                                    <Download className="w-5 h-5 text-red-400" />
-                                </div>
-                                <div>
-                                    <h3 className="text-white font-bold leading-tight">
-                                        {downloadingTitle || 'Downloading...'}
-                                    </h3>
-                                </div>
-                            </div>
-                            <button
-                                onClick={() => handleCancelDownload()}
-                                className="p-2 hover:bg-red-500/20 text-gray-500 hover:text-red-400 rounded transition-all"
-                                title="Cancel download"
-                            >
-                                <X className="w-5 h-5" />
-                            </button>
-                        </div>
-                        <div className="p-4">
-                            {/* Progress Bar */}
-                            <div className="h-3 bg-dark-800 rounded-full overflow-hidden border border-white/5 mb-3">
-                                <motion.div
-                                    initial={{ width: 0 }}
-                                    animate={{ width: `${progress}%` }}
-                                    className="h-full bg-gradient-to-r from-red-600 to-primary-600 rounded-full"
-                                />
-                            </div>
-
-                            {/* Progress Info */}
-                            <div className="flex items-center justify-between mb-2">
-                                <span className="text-3xl font-black text-transparent bg-clip-text bg-gradient-to-br from-white to-gray-400">
-                                    {Math.round(progress)}%
-                                </span>
-                                <div className="flex flex-col items-end max-w-[60%]">
-                                    <span className="text-sm text-gray-400 truncate w-full text-right">
-                                        {currentStep || 'Preparing download...'}
-                                    </span>
-                                    {downloadInfo?.filename && (
-                                        <span className="text-[10px] text-gray-500 font-mono truncate w-full text-right mt-1" title={downloadInfo.filename}>
-                                            {downloadInfo.playlist_index && downloadInfo.playlist_count && (
-                                                <strong className="text-primary-400 mr-1 px-1.5 py-0.5 bg-primary-500/10 rounded">
-                                                    {downloadInfo.playlist_index}/{downloadInfo.playlist_count}
-                                                </strong>
-                                            )}
-                                            {downloadInfo.filename}
-                                        </span>
-                                    )}
-                                </div>
-                            </div>
-
-                            {/* Download Stats */}
-                            {(downloadInfo.speed || downloadInfo.eta) && (
-                                <div className="flex items-center justify-between mt-3 pt-3 border-t border-white/5">
-                                    <div className="flex items-center space-x-4">
-                                        {downloadInfo.speed && downloadInfo.speed !== 'N/A' && (
-                                            <div className="flex items-center space-x-1">
-                                                <span className="text-[10px] text-gray-500 font-bold uppercase tracking-tighter">SPD:</span>
-                                                <span className="text-xs text-gray-300 font-mono">{downloadInfo.speed}</span>
-                                            </div>
-                                        )}
-                                        {downloadInfo.eta && downloadInfo.eta !== 'N/A' && (
-                                            <div className="flex items-center space-x-1">
-                                                <span className="text-[10px] text-gray-500 font-bold uppercase tracking-tighter">ETA:</span>
-                                                <span className="text-xs text-gray-300 font-mono">{downloadInfo.eta}</span>
-                                            </div>
-                                        )}
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-                    </motion.div>
-                )}
-            </AnimatePresence>
-
-            {/* Active Downloads Panel */}
-            <AnimatePresence>
-                {activeDownloads.filter(d => d.task_id !== taskId).length > 0 && (
-                    <motion.div
-                        initial={{ opacity: 0, y: -20 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -20 }}
-                        className="bg-gradient-to-r from-red-900/20 to-primary-900/20 border border-red-500/20 rounded-2xl overflow-hidden backdrop-blur-sm"
-                    >
-                        <div className="p-4 border-b border-red-500/10 flex items-center justify-between">
-                            <div className="flex items-center space-x-3">
-                                <div className="p-2 bg-red-600/20 rounded-lg">
-                                    <Download className="w-5 h-5 text-red-400" />
-                                </div>
-                                <div>
-                                    <h3 className="text-white font-bold">Active Downloads</h3>
-                                    <p className="text-xs text-gray-500">
-                                        {activeDownloads.filter(d => d.task_id !== taskId).length} download{activeDownloads.filter(d => d.task_id !== taskId).length !== 1 ? 's' : ''} in progress
-                                    </p>
-                                </div>
-                            </div>
-                            <button
-                                onClick={handleCancelAll}
-                                className="px-3 py-1.5 text-xs font-bold text-red-400 bg-red-500/10 hover:bg-red-500/20 rounded-lg transition-all flex items-center space-x-1"
-                            >
-                                <X className="w-3.5 h-3.5" />
-                                <span>Cancel All</span>
-                            </button>
-                        </div>
-                        <div className="divide-y divide-red-500/5">
-                            {activeDownloads.filter(d => d.task_id !== taskId).map((download, idx) => (
-                                <div key={`active-dl-${download.task_id || idx}-${idx}`} className="p-4">
-                                    <div className="flex items-center justify-between mb-2">
-                                        <div className="flex items-center space-x-3 flex-1 min-w-0">
-                                            <Loader2 className="w-4 h-4 text-red-400 animate-spin flex-shrink-0" />
-                                            <div className="flex-1 min-w-0">
-                                                <p className="text-white text-sm font-medium truncate flex items-center">
-                                                    {download.download_info?.playlist_index && download.download_info?.playlist_count && (
-                                                        <strong className="text-primary-400 mr-2 text-[10px] px-1.5 py-0.5 bg-primary-500/10 rounded tracking-widest flex-shrink-0">
-                                                            {download.download_info.playlist_index}/{download.download_info.playlist_count}
-                                                        </strong>
-                                                    )}
-                                                    <span className="truncate">
-                                                        {download.download_info?.filename || download.current_step?.replace('File:', '').split('|')[0]?.trim() || 'Process in progress...'}
-                                                    </span>
-                                                </p>
-                                                <p className="text-xs text-gray-500 truncate">{download.url || 'Background Task'}</p>
-                                            </div>
-                                        </div>
-                                        <div className="text-right ml-4 flex-shrink-0 flex items-center space-x-3">
-                                            <span className="text-2xl font-black text-transparent bg-clip-text bg-gradient-to-br from-white to-gray-400">
-                                                {Math.round(download.progress)}%
-                                            </span>
-                                            <button
-                                                onClick={() => {
-                                                    handleCancelDownload(download.task_id);
-                                                }}
-                                                className="p-1 hover:bg-red-500/20 text-gray-500 hover:text-red-400 rounded transition-all"
-                                                title="Cancel download"
-                                            >
-                                                <X className="w-4 h-4" />
-                                            </button>
-                                        </div>
-                                    </div>
-
-                                    {/* Progress Bar */}
-                                    <div className="h-2 bg-dark-800 rounded-full overflow-hidden p-0.5 border border-white/5">
-                                        <motion.div
-                                            initial={{ width: 0 }}
-                                            animate={{ width: `${download.progress}%` }}
-                                            className="h-full bg-gradient-to-r from-red-600 to-primary-600 rounded-full"
-                                        />
-                                    </div>
-
-                                    {/* Download Stats */}
-                                    <div className="flex items-center justify-between mt-2 text-[10px] text-gray-500">
-                                        <div className="flex items-center space-x-4">
-                                            {download.download_info?.speed && (
-                                                <span className="flex items-center space-x-1">
-                                                    <span className="text-gray-600 font-bold uppercase tracking-tighter">SPD:</span>
-                                                    <span className="text-gray-300 font-mono">{download.download_info.speed}</span>
-                                                </span>
-                                            )}
-                                            {download.download_info?.eta && (
-                                                <span className="flex items-center space-x-1">
-                                                    <span className="text-gray-600 font-bold uppercase tracking-tighter">ETA:</span>
-                                                    <span className="text-gray-300 font-mono">{download.download_info.eta}</span>
-                                                </span>
-                                            )}
-                                        </div>
-                                        <span className="text-gray-600 font-medium truncate max-w-[50%]">{download.current_step}</span>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    </motion.div>
-                )}
-            </AnimatePresence>
+            {/* Current Download Progress & Active Downloads */}
+            <ActiveDownloadsList
+                taskId={taskId}
+                downloadingTitle={downloadingTitle}
+                progress={progress}
+                currentStep={currentStep}
+                downloadInfo={downloadInfo}
+                handleCancelDownload={handleCancelDownload}
+                activeDownloads={activeDownloads}
+                handleCancelAll={handleCancelAll}
+            />
 
             {/* Playlist Confirmation Modal */}
-            <AnimatePresence>
-                {isActive && showPlaylistConfirm && playlistConfirmData && (
-                    <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
-                        onClick={() => setShowPlaylistConfirm(false)}
-                    >
-                        <motion.div
-                            initial={{ scale: 0.9, opacity: 0 }}
-                            animate={{ scale: 1, opacity: 1 }}
-                            exit={{ scale: 0.9, opacity: 0 }}
-                            onClick={(e) => e.stopPropagation()}
-                            className="bg-dark-900 border border-white/10 rounded-2xl p-6 max-w-md w-full shadow-2xl"
-                        >
-                            <div className="flex items-center space-x-3 mb-4">
-                                <div className="p-3 bg-red-600/20 rounded-full">
-                                    <Download className="w-6 h-6 text-red-400" />
-                                </div>
-                                <h3 className="text-xl font-bold text-white">Confirm Playlist Download</h3>
-                            </div>
-
-                            <p className="text-gray-300 mb-6">
-                                Are you sure you want to download <strong className="text-white font-bold">{playlistConfirmData.videoCount}</strong> video{playlistConfirmData.videoCount !== 1 ? 's' : ''}
-                                {playlistConfirmData.videoCount < playlistConfirmData.totalCount
-                                    ? ` (out of ${playlistConfirmData.totalCount} total)`
-                                    : ''}
-                                to your queue?
-                            </p>
-
-                            <div className="bg-dark-800/50 rounded-lg p-4 mb-6">
-                                <p className="text-xs text-gray-400 mb-2">This will add all selected videos to the download queue.</p>
-                                <p className="text-xs text-gray-500">Processing may take a while depending on the number of videos.</p>
-                            </div>
-
-                            <div className="flex gap-3">
-                                <button
-                                    onClick={() => setShowPlaylistConfirm(false)}
-                                    className="flex-1 px-4 py-3 bg-dark-800 hover:bg-dark-700 text-gray-300 hover:text-white rounded-xl font-bold transition-all border border-white/10"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    onClick={handleConfirmPlaylistDownload}
-                                    className="flex-1 px-4 py-3 bg-gradient-to-r from-red-600 to-red-500 hover:from-red-500 hover:to-red-400 text-white rounded-xl font-bold transition-all shadow-lg shadow-red-600/30"
-                                >
-                                    Download {playlistConfirmData.videoCount} Video{playlistConfirmData.videoCount !== 1 ? 's' : ''}
-                                </button>
-                            </div>
-                        </motion.div>
-                    </motion.div>
-                )}
-            </AnimatePresence>
+            <PlaylistConfirmModal
+                isActive={isActive}
+                showPlaylistConfirm={showPlaylistConfirm}
+                playlistConfirmData={playlistConfirmData}
+                setShowPlaylistConfirm={setShowPlaylistConfirm}
+                handleConfirmPlaylistDownload={handleConfirmPlaylistDownload}
+            />
 
             {/* Status Feedback (Toast style) */}
-            <AnimatePresence>
-                {status === 'completed' && (
-                    <motion.div
-                        initial={{ opacity: 0, scale: 0.95 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0, scale: 0.95 }}
-                        className="bg-emerald-500/15 text-emerald-300 p-4 sm:p-5 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-4 backdrop-blur-xl border border-emerald-500/30 shadow-2xl shadow-emerald-500/10"
-                    >
-                        <div className="flex items-center space-x-3 w-full sm:w-auto">
-                            <div className="p-2 bg-emerald-500/20 rounded-xl">
-                                <CheckCircle className="w-6 h-6 text-emerald-400" />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                                <h4 className="font-bold text-white text-base">Download Completed!</h4>
-                                <p className="text-xs text-emerald-400/80 truncate max-w-xs sm:max-w-md">{downloadingTitle || 'Saved to downloads folder'}</p>
-                            </div>
-                        </div>
-
-                        <div className="flex items-center space-x-2 w-full sm:w-auto justify-end flex-wrap gap-2">
-                            {lastCompletedFile && (
-                                <>
-                                    <button
-                                        onClick={() => {
-                                            const fn = lastCompletedFile.split(/[\\/]/).pop();
-                                            playTrack({
-                                                url: `${BACKEND_URL}/api/media/stream?path=${encodeURIComponent(lastCompletedFile)}`,
-                                                title: fn,
-                                                path: lastCompletedFile,
-                                                type: 'audio',
-                                                badge: 'DOWNLOAD'
-                                            });
-                                        }}
-                                        className="px-3.5 py-2 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 rounded-xl text-xs font-bold transition-all border border-emerald-500/30 flex items-center space-x-1.5"
-                                    >
-                                        <Play className="w-3.5 h-3.5 fill-current" />
-                                        <span>Play in Browser</span>
-                                    </button>
-
-                                    <button
-                                        onClick={() => onSeparate?.(lastCompletedFile)}
-                                        className="px-4 py-2 bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-dark-950 rounded-xl text-xs font-black transition-all shadow-lg shadow-emerald-500/20 flex items-center space-x-1.5 active:scale-95"
-                                    >
-                                        <AudioLines className="w-4 h-4" />
-                                        <span>Open in Separation Tab</span>
-                                    </button>
-                                </>
-                            )}
-                            <button
-                                onClick={() => setStatus(null)}
-                                className="p-2 hover:bg-white/10 text-gray-400 hover:text-white rounded-lg transition-colors"
-                            >
-                                <X className="w-4 h-4" />
-                            </button>
-                        </div>
-                    </motion.div>
-                )}
-            </AnimatePresence>
+            <DownloadStatusFeedback
+                status={status}
+                downloadingTitle={downloadingTitle}
+                lastCompletedFile={lastCompletedFile}
+                playTrack={playTrack}
+                onSeparate={onSeparate}
+                setStatus={setStatus}
+            />
 
             {/* Queue Section */}
-            <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="mt-8"
-            >
-                <div className="bg-dark-900/80 backdrop-blur-xl rounded-3xl border border-white/10 overflow-hidden shadow-2xl">
-                    {/* Queue Header */}
-                    <div className="p-4 border-b border-white/10 flex items-center justify-between">
-                        <div className="flex items-center space-x-3">
-                            <div className="p-2 bg-red-600/20 rounded-lg">
-                                <List className="w-5 h-5 text-red-400" />
-                            </div>
-                            <div>
-                                <h3 className="text-white font-bold">Download Queue</h3>
-                                <p className="text-xs text-gray-500">{queue.length} items {queueProcessing ? '• Processing' : '• Paused'}</p>
-                            </div>
-                        </div>
-                        <div className="flex items-center space-x-2">
-                            <button
-                                onClick={() => setShowQueue(!showQueue)}
-                                className="p-2 bg-dark-800 hover:bg-dark-700 text-gray-400 hover:text-white rounded-lg transition-all"
-                            >
-                                <X className={`w-4 h-4 transition-transform ${showQueue ? '' : 'rotate-45'}`} />
-                            </button>
-                        </div>
-                    </div>
-
-                    <AnimatePresence>
-                        {showQueue && (
-                            <motion.div
-                                initial={{ height: 0, opacity: 0 }}
-                                animate={{ height: 'auto', opacity: 1 }}
-                                exit={{ height: 0, opacity: 0 }}
-                                className="overflow-hidden"
-                            >
-                                {/* Queue Controls */}
-                                <div className="p-4 border-b border-white/10 flex items-center justify-between gap-3 flex-wrap">
-                                    <div className="flex items-center space-x-2">
-                                        <label className="flex items-center space-x-2 cursor-pointer">
-                                            <input
-                                                type="checkbox"
-                                                checked={autoSeparate}
-                                                onChange={(e) => setAutoSeparate(e.target.checked)}
-                                                className="w-4 h-4 rounded border-gray-600 bg-dark-800 text-emerald-500 focus:ring-emerald-500"
-                                            />
-                                            <span className="text-xs text-gray-300 font-medium">Add to Separation Tab after download</span>
-                                        </label>
-
-                                        <label className="flex items-center space-x-2 cursor-pointer ml-4 pl-4 border-l border-white/10">
-                                            <input
-                                                type="checkbox"
-                                                checked={randomDelay}
-                                                onChange={(e) => handleToggleRandomDelay(e.target.checked)}
-                                                className="w-4 h-4 rounded border-gray-600 bg-dark-800 text-amber-500 focus:ring-amber-500"
-                                            />
-                                            <div className="flex flex-col">
-                                                <span className="text-xs text-gray-400 font-medium">Random Delay (8-15s)</span>
-                                                <span className="text-[9px] text-gray-600">Anti-bot protection</span>
-                                            </div>
-                                        </label>
-                                    </div>
-                                    <div className="flex items-center space-x-2">
-                                        {queueProcessing ? (
-                                            <button
-                                                onClick={handleStopQueue}
-                                                className="px-3 py-1.5 bg-amber-600/20 hover:bg-amber-600/30 text-amber-400 rounded-lg text-xs font-bold transition-all flex items-center space-x-1"
-                                            >
-                                                <Pause className="w-3 h-3" />
-                                                <span>Pause</span>
-                                            </button>
-                                        ) : (
-                                            <button
-                                                onClick={handleStartQueue}
-                                                disabled={queue.filter(i => i.status === 'pending').length === 0}
-                                                className="px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg text-xs font-bold transition-all flex items-center space-x-1"
-                                            >
-                                                <Play className="w-3 h-3" />
-                                                <span>Start</span>
-                                            </button>
-                                        )}
-                                        <button
-                                            onClick={handleClearQueue}
-                                            className="px-3 py-1.5 bg-dark-800 hover:bg-dark-700 text-gray-400 hover:text-white rounded-lg text-xs font-bold transition-all"
-                                        >
-                                            Clear Done
-                                        </button>
-                                    </div>
-                                </div>
-
-                                {/* Queue Items */}
-                                <div className="max-h-64 overflow-y-auto">
-                                    {queue.length === 0 ? (
-                                        <div className="p-8 text-center text-gray-500 text-sm">
-                                            Queue is empty. Add downloads to get started.
-                                        </div>
-                                    ) : (
-                                        <div className="divide-y divide-white/5">
-                                            {queue.map((item, idx) => (
-                                                <div
-                                                    key={`queue-item-${item.queue_id || idx}-${idx}`}
-                                                    className="p-3 flex items-center justify-between hover:bg-white/5 transition-colors"
-                                                >
-                                                    <div className="flex items-center space-x-3 flex-1 min-w-0">
-                                                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${item.status === 'downloading' ? 'bg-red-600/20' :
-                                                            item.status === 'completed' ? 'bg-emerald-600/20' :
-                                                                item.status === 'failed' ? 'bg-red-900/20' :
-                                                                    item.status === 'cancelled' ? 'bg-dark-700' :
-                                                                        'bg-dark-800'
-                                                            }`}>
-                                                            {item.status === 'downloading' ? (
-                                                                <Loader2 className="w-4 h-4 text-red-400 animate-spin" />
-                                                            ) : item.status === 'completed' ? (
-                                                                <CheckCircle className="w-4 h-4 text-emerald-400" />
-                                                            ) : item.status === 'failed' ? (
-                                                                <AlertCircle className="w-4 h-4 text-red-400" />
-                                                            ) : item.status === 'cancelled' ? (
-                                                                <X className="w-4 h-4 text-gray-400" />
-                                                            ) : (
-                                                                <span className="text-xs text-gray-500 font-bold">{idx + 1}</span>
-                                                            )}
-                                                        </div>
-                                                        <div className="flex-1 min-w-0">
-                                                            <p className="text-white text-sm font-medium truncate max-w-[200px] sm:max-w-md" title={item.title || item.url}>{item.title || item.url}</p>
-                                                            <div className="flex items-center space-x-2 text-xs text-gray-500 mt-0.5">
-                                                                <span className="capitalize">{item.format_type}</span>
-                                                                {item.auto_separate && (
-                                                                    <span className="px-1.5 py-0.5 bg-emerald-600/20 text-emerald-400 rounded text-[10px] font-bold">SEND TO SEPARATION</span>
-                                                                )}
-                                                            </div>
-                                                            {getQueueFolder(item) && (
-                                                                <div
-                                                                    className="flex items-center gap-1 text-[10px] text-amber-300 mt-0.5 truncate"
-                                                                    title={`Saved in folder: ${getQueueFolder(item)}`}
-                                                                >
-                                                                    <Folder className="w-3 h-3 flex-shrink-0" />
-                                                                    <span className="truncate">{getQueueFolder(item)}</span>
-                                                                </div>
-                                                            )}
-                                                            {item.status === 'downloading' && (
-                                                                <div className="mt-2 h-1.5 bg-dark-800 rounded-full overflow-hidden">
-                                                                    <motion.div
-                                                                        initial={{ width: 0 }}
-                                                                        animate={{ width: `${item.progress || 0}%` }}
-                                                                        className="h-full bg-gradient-to-r from-red-600 to-primary-600"
-                                                                    />
-                                                                </div>
-                                                            )}
-                                                        </div>
-                                                    </div>
-                                                    <div className="flex items-center space-x-2">
-                                                        {item.status === 'completed' && (item.result_files?.[0] || item.file_path || item.filename) && (
-                                                            <button
-                                                                onClick={() => onSeparate?.(item.result_files?.[0] || item.file_path || item.filename)}
-                                                                className="p-1.5 bg-emerald-600/10 hover:bg-emerald-600/30 text-emerald-400 rounded-lg transition-all flex items-center space-x-1 text-xs font-bold"
-                                                                title="Open in Separation Tab"
-                                                            >
-                                                                <AudioLines className="w-3.5 h-3.5" />
-                                                                <span className="hidden sm:inline">Separate</span>
-                                                            </button>
-                                                        )}
-                                                        <span className={`text-xs font-bold px-2 py-1 rounded ${item.status === 'downloading' ? 'bg-red-600/20 text-red-400' :
-                                                            item.status === 'completed' ? 'bg-emerald-600/20 text-emerald-400' :
-                                                                item.status === 'failed' ? 'bg-red-900/20 text-red-400' :
-                                                                    item.status === 'cancelled' ? 'bg-dark-700 text-gray-400' :
-                                                                        'bg-dark-800 text-gray-500'
-                                                            }`}>
-                                                            {item.status === 'downloading' ? 'DOWNLOADING' :
-                                                                item.status === 'completed' ? 'DONE' :
-                                                                    item.status === 'failed' ? 'FAILED' :
-                                                                        item.status === 'cancelled' ? 'CANCELLED' : 'PENDING'}
-                                                        </span>
-                                                        {item.status === 'pending' && (
-                                                            <button
-                                                                onClick={() => handleRemoveFromQueue(item.queue_id)}
-                                                                className="p-1.5 hover:bg-red-600/20 text-gray-500 hover:text-red-400 rounded transition-all"
-                                                            >
-                                                                <Trash2 className="w-3.5 h-3.5" />
-                                                            </button>
-                                                        )}
-                                                    </div>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    )}
-                                </div>
-                            </motion.div>
-                        )}
-                    </AnimatePresence>
-                </div>
-            </motion.div>
+            <DownloadQueueList
+                queue={queue}
+                queueProcessing={queueProcessing}
+                showQueue={showQueue}
+                setShowQueue={setShowQueue}
+                autoSeparate={autoSeparate}
+                setAutoSeparate={setAutoSeparate}
+                randomDelay={randomDelay}
+                handleToggleRandomDelay={handleToggleRandomDelay}
+                handleStopQueue={handleStopQueue}
+                handleStartQueue={handleStartQueue}
+                handleClearQueue={handleClearQueue}
+                handleRemoveFromQueue={handleRemoveFromQueue}
+                getQueueFolder={getQueueFolder}
+                onSeparate={onSeparate}
+            />
         </div>
     );
 };
 
 export default memo(DownloaderTab);
+
