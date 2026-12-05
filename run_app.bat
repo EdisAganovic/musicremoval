@@ -53,14 +53,12 @@ if "%NEEDS_TORCH_CU128%"=="1" (
     )
 )
 
-if not exist ".venv\Scripts\uvicorn.exe" (
-    echo [System] Installing application dependencies into .venv...
-    uv pip install -e .
-    if errorlevel 1 (
-        echo [ERROR] Failed to install Python dependencies.
-        pause
-        exit /b 1
-    )
+echo [System] Syncing application dependencies into .venv...
+uv pip install -e .
+if errorlevel 1 (
+    echo [ERROR] Failed to install Python dependencies.
+    pause
+    exit /b 1
 )
 
 if exist "frontend\package.json" (
@@ -79,20 +77,22 @@ if exist "frontend\package.json" (
 )
 
 :: 1. Clear the port using PowerShell (much more robust)
-echo [1/3] Checking Port 5170...
+echo [1/4] Checking Port 5170...
 powershell -Command "$p = Get-NetTCPConnection -LocalPort 5170 -ErrorAction SilentlyContinue; if ($p) { echo '[System] Found active process on 5170. Killing...'; $p | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue } }"
 
 :: 2. Launch Backend
-echo [2/3] Launching Backend...
+echo [2/4] Launching Backend...
 set PYTHONIOENCODING=utf-8
 set PYTHONUTF8=1
 REM Using 'uv run --no-sync python -m uvicorn' ensures fast startup without file locking or broken exe shims.
 start "AudioSplitter-Backend" cmd /k "set PYTHONIOENCODING=utf-8&& set PYTHONUTF8=1&& uv run --no-sync python -m uvicorn backend.backend:app --host 0.0.0.0 --port 5170 --reload --reload-dir backend --log-level warning"
 
 :: 3. Launch Frontend
-echo [3/3] Launching Frontend...
+echo [3/4] Launching Frontend...
 if exist "frontend" (
     start "AudioSplitter-Frontend" cmd /k "cd frontend && npm run dev"
+    echo [4/4] Waiting for Backend and Frontend to be ready...
+    powershell -NoProfile -Command "$deadline = (Get-Date).AddSeconds(120); $backendUp = $false; $frontendUp = $false; while ((Get-Date) -lt $deadline) { if (-not $backendUp) { try { $r = Invoke-WebRequest -Uri 'http://127.0.0.1:5170/health' -UseBasicParsing -TimeoutSec 2; if ($r.StatusCode -eq 200) { $backendUp = $true } } catch {} }; if (-not $frontendUp) { try { $r = Invoke-WebRequest -Uri 'http://127.0.0.1:5173' -UseBasicParsing -TimeoutSec 2; if ($r.StatusCode -eq 200) { $frontendUp = $true } } catch {} }; if ($backendUp -and $frontendUp) { Write-Host '[System] Backend and Frontend are up! Opening http://localhost:5173 ...'; Start-Process 'http://localhost:5173'; exit 0 }; Start-Sleep -Milliseconds 500 }; Write-Host '[WARN] Timed out waiting for servers. Open http://localhost:5173 manually.'"
 )
 
 echo.
