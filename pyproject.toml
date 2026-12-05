@@ -35,6 +35,9 @@ dependencies = [
     "einops",
     "rotary-embedding-torch",
     "julius",
+    "huggingface-hub<=1.13.0",
+    "safetensors",
+    "torch-complex",
 ]
 
 [project.scripts]
