@@ -133,6 +133,14 @@ export const libraryAPI = {
   move: (payload) => api.post("/library/move", payload),
   createFolder: (payload) => api.post("/library/create-folder", payload),
   getFolders: (config) => api.get("/library/folders", config),
+  getProjectsIndex: (config) => api.get("/library/projects-index", config),
+  getDuplicates: (config) => api.get("/library/duplicates", config),
+  importFiles: (files, subfolder = "") => {
+    const form = new FormData();
+    files.forEach((f) => form.append("files", f));
+    form.append("subfolder", subfolder);
+    return api.post("/library/import", form, { headers: { "Content-Type": "multipart/form-data" } });
+  },
 };
 
 // Notifications API endpoints

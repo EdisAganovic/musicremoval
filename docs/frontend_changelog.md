@@ -1,5 +1,14 @@
 # Frontend Changelog
 
+## [0.0.23] - 2026-12-06 🚀
+
+### [Added]
+- **Library**: Responsive layout (wrapped names, collapsing columns, "more actions" menu), floating bulk-action bar, filter chips with counts, new sort options and a Size column, "Project" badges that open the Studio project, duplicate badges, keyboard navigation (arrows, Enter/Space, Del, Ctrl+A, Esc), drag files from Explorer to import, remembered view.
+- **Help**: ⓘ explanations for Copy H.264 video, Remove silence and TIGER targets (SFX, Foley).
+
+### [Changed]
+- TIGER target labels use plain wording ("Sound effects only (SFX)").
+
 ## [0.0.22] - 2026-12-06 🚀
 
 ### [Added]

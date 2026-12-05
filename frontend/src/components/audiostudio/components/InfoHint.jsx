@@ -42,6 +42,7 @@ export function InfoHint({ topic, className = "" }) {
   if (!help) return null;
 
   const toggle = (e) => {
+    e.preventDefault(); // inside a <label> this must not flip the checkbox
     e.stopPropagation();
     if (open) {
       setPos(null);

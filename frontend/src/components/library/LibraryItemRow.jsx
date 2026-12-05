@@ -10,10 +10,14 @@ import {
   Sparkles,
   FolderOpen,
   Trash2,
+  MoreHorizontal,
+  Copy,
+  Sliders,
 } from "lucide-react";
 import { libraryAPI } from "../../api/index.js";
 import { getModelDisplayInfo } from "./libraryConstants.js";
 import toast from "react-hot-toast";
+import { formatBytes } from "./libraryUtils.js";
 
 export const LibraryItemRow = ({
   item,
@@ -34,9 +38,15 @@ export const LibraryItemRow = ({
   onSeparate,
   onAnalyze,
   handleDelete,
+  compact,
+  processInfo,
+  duplicateCount,
+  openInStudio,
+  openProject,
 }) => {
   return (
     <tr
+      data-task-id={item.task_id}
       draggable={true}
       onDragStart={(e) => {
         const itemsToMove =
@@ -122,13 +132,41 @@ export const LibraryItemRow = ({
           </div>
           <div className="flex flex-col min-w-0">
             <span
-              className={`text-sm font-medium truncate max-w-full ${
+              className={`text-sm font-medium break-words leading-snug ${
                 isCurrentTrack ? "text-emerald-400 font-bold" : "text-white"
               }`}
+              style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}
               title={item.result_files?.[0]?.split(/[\\/]/).pop() || "Untitled"}
             >
               {item.result_files?.[0]?.split(/[\\/]/).pop() || "Untitled"}
             </span>
+            {(processInfo?.project || duplicateCount > 1) && (
+              <div className="flex flex-wrap items-center gap-1 mt-1">
+                {processInfo?.project && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openProject?.(processInfo.project.id);
+                    }}
+                    className="flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300 hover:bg-emerald-500/20 cursor-pointer"
+                    title={`Open Studio project "${processInfo.project.name}"`}
+                  >
+                    <Sliders className="w-3 h-3" />
+                    Project · {processInfo.project.track_count} stems
+                  </button>
+                )}
+                {duplicateCount > 1 && (
+                  <span
+                    className="flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-300"
+                    title="Identical files exist in the library"
+                  >
+                    <Copy className="w-3 h-3" />
+                    Duplicate ×{duplicateCount}
+                  </span>
+                )}
+              </div>
+            )}
             {(() => {
               const { subfolder } = getFolderInfo(item);
               if (subfolder === "(Direct Files)") return null;
@@ -166,12 +204,18 @@ export const LibraryItemRow = ({
           </div>
         </div>
       </td>
-      <td className="px-4 py-2">
+      <td className="px-3 py-2">
         <span className="text-xs text-gray-400">
           {item.metadata?.duration || "N/A"}
         </span>
       </td>
-      <td className="px-4 py-2 hidden md:table-cell">
+      {!compact && (
+        <td className="px-3 py-2">
+          <span className="text-xs text-gray-400 font-mono">{formatBytes(item.size_bytes)}</span>
+        </td>
+      )}
+      {!compact && (
+      <td className="px-3 py-2">
         <div className="flex items-center space-x-1 truncate">
           {item.metadata?.resolution && item.metadata.resolution !== "N/A" && (
             <span className="bg-dark-700 px-1.5 py-0.5 rounded text-[10px] text-gray-400">
@@ -183,7 +227,8 @@ export const LibraryItemRow = ({
           </span>
         </div>
       </td>
-      <td className="px-4 py-2">
+      )}
+      <td className="px-3 py-2">
         <div className="flex items-center justify-end space-x-1">
           <button
             type="button"
@@ -204,7 +249,33 @@ export const LibraryItemRow = ({
           >
             <PlayCircle className="w-3.5 h-3.5" />
           </button>
-          {isVideoItem(item) && (item.source_url || item.url) && (
+          {compact ? (
+            <button
+              type="button"
+              className="p-1.5 bg-dark-700 hover:bg-dark-600 text-gray-300 hover:text-white rounded transition-all cursor-pointer"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleContextMenu(e, item);
+              }}
+              title="More actions"
+              aria-label="More actions"
+            >
+              <MoreHorizontal className="w-4 h-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="p-1.5 bg-primary-400/10 hover:bg-primary-400/25 text-primary-300 rounded transition-all cursor-pointer"
+              onClick={(e) => {
+                e.stopPropagation();
+                openInStudio?.(item);
+              }}
+              title={processInfo?.project ? "Open the Studio project" : "Open in Audio Studio"}
+            >
+              <Sliders className="w-3.5 h-3.5" />
+            </button>
+          )}
+          {!compact && isVideoItem(item) && (item.source_url || item.url) && (
             <button
               type="button"
               className="p-1.5 bg-primary-400/10 hover:bg-primary-400 text-primary-400 hover:text-dark-950 rounded transition-all cursor-pointer"
@@ -217,7 +288,7 @@ export const LibraryItemRow = ({
               <Link className="w-3.5 h-3.5" />
             </button>
           )}
-          {!((
+          {!compact && !((
             item.result_files?.[0] ||
             item.source_file ||
             item.file_path ||
@@ -243,7 +314,7 @@ export const LibraryItemRow = ({
               <AudioLines className="w-4 h-4" />
             </button>
           )}
-          {onAnalyze && (
+          {!compact && onAnalyze && (
           <button
             type="button"
             className="p-1.5 bg-primary-400/10 hover:bg-primary-400/25 text-primary-400 rounded-lg transition-all border border-primary-400/20 hover:border-primary-400/40 cursor-pointer"
@@ -262,6 +333,7 @@ export const LibraryItemRow = ({
             <Sparkles className="w-4 h-4" />
           </button>
           )}
+          {!compact && (
           <button
             type="button"
             className="p-1.5 bg-dark-700 hover:bg-dark-600 text-gray-400 hover:text-white rounded transition-all cursor-pointer"
@@ -275,6 +347,7 @@ export const LibraryItemRow = ({
           >
             <FolderOpen className="w-3.5 h-3.5" />
           </button>
+          )}
           <button
             type="button"
             className="p-1.5 bg-red-500/10 hover:bg-red-500 text-red-400 hover:text-white rounded transition-all cursor-pointer"

@@ -10,17 +10,27 @@ import { ROFORMER_NAMES } from './library/libraryConstants.js';
 import { LibraryFolderSidebar } from './library/LibraryFolderSidebar.jsx';
 import { LibraryToolbar } from './library/LibraryToolbar.jsx';
 import { LibraryTable } from './library/LibraryTable.jsx';
+import { LibraryBulkBar } from './library/LibraryBulkBar.jsx';
+import { loadView, saveView, normalizePath, baseName, stripExt, parseDuration, isVideoLike } from './library/libraryUtils.js';
 import { LibraryContextMenu } from './library/LibraryContextMenu.jsx';
 import { VideoPreviewModal, DeleteConfirmModal, RenameModal, CreateFolderModal } from './library/LibraryModals.jsx';
 
 
-const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, isActive }) => {
+const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onOpenProject, isActive }) => {
+    // The last view (folder, sort, filter, search) is remembered across reloads
+    const [savedView] = useState(() => loadView());
     const [items, setItems] = useState([]);
-    const [searchQuery, setSearchQuery] = useState('');
+    const [searchQuery, setSearchQuery] = useState(savedView.searchQuery || '');
     const [selectedItems, setSelectedItems] = useState([]);
-    const [sortBy, setSortBy] = useState('date');
-    const [selectedFolder, setSelectedFolder] = useState({ category: 'all', subfolder: null });
-    const [sidebarOpen, setSidebarOpen] = useState(true);
+    const [sortBy, setSortBy] = useState(savedView.sortBy || 'date');
+    const [typeFilter, setTypeFilter] = useState(savedView.typeFilter || 'all');
+    const [selectedFolder, setSelectedFolder] = useState(savedView.selectedFolder || { category: 'all', subfolder: null });
+    const [sidebarOpen, setSidebarOpen] = useState(savedView.sidebarOpen ?? (typeof window === 'undefined' || window.innerWidth >= 1100));
+    const [projects, setProjects] = useState([]);
+    const [dupData, setDupData] = useState({ groups: [], reclaimable_bytes: 0 });
+    const [compact, setCompact] = useState(false);
+    const [isFileDropActive, setIsFileDropActive] = useState(false);
+    const mainRef = useRef(null);
     const [expandedFolders, setExpandedFolders] = useState({ download: true, nomusic: true });
     const [folderSizes, setFolderSizes] = useState({ download: '0 MB', nomusic: '0 MB' });
     const [isRefreshing, setIsRefreshing] = useState(false);
@@ -125,51 +135,90 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, isA
         return allSubs;
     }, [selectedFolder, folderTree]);
 
-    // Filter and sort items: show only root files at root level, or specific
-    // folder items when a subfolder is selected.
-    const filteredItems = useMemo(() => {
-        return items.filter(item => {
-            const filePath = (item.result_files?.[0] || '').toLowerCase();
-            const normalizedPath = filePath.replace(/\\/g, '/');
-            const query = searchQuery.toLowerCase();
-
-            // Folder & Subfolder Filter (Show only root files when at root level)
-            const { category, subfolder } = getFolderInfo(item);
-            if (selectedFolder.category !== 'all') {
-                if (category !== selectedFolder.category) return false;
-            }
-
-            if (selectedFolder.subfolder === null) {
-                // Root only: only show files directly in root.
-                if (subfolder !== '(Direct Files)') return false;
-            } else {
-                // Inside specific subfolder
-                if (subfolder !== selectedFolder.subfolder) return false;
-            }
-
-            return normalizedPath.includes(query) || (item.title || '').toLowerCase().includes(query) || (item.filename || '').toLowerCase().includes(query);
-        }).sort((a, b) => {
-            if (sortBy === 'date') {
-                const timeA = a.created_at || 0;
-                const timeB = b.created_at || 0;
-                return timeB - timeA;
-            } else if (sortBy === 'duration') {
-                const parseDuration = (dur) => {
-                    if (!dur || dur === 'N/A') return 0;
-                    const parts = dur.split(':').map(Number);
-                    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-                    if (parts.length === 2) return parts[0] * 60 + parts[1];
-                    return parseFloat(dur) || 0;
-                };
-                return parseDuration(b.metadata?.duration) - parseDuration(a.metadata?.duration);
-            }
-            return 0;
+    // Which Studio project (if any) was made from a file, and whether it was separated
+    const processInfo = useMemo(() => {
+        const map = new Map();
+        items.forEach((item) => {
+            const path = item.result_files?.[0] || '';
+            const base = baseName(path).toLowerCase();
+            const stem = stripExt(base);
+            const project = projects.find((p) => {
+                const sn = (p.source_name || '').toLowerCase();
+                if (!sn) return false;
+                return sn === base || sn.startsWith(base + '.') || stripExt(sn) === stem || (p.source_path && normalizePath(p.source_path) === normalizePath(path));
+            });
+            const inNomusic = normalizePath(path).includes('/nomusic/');
+            map.set(item.task_id, {
+                project: project || null,
+                separated: Boolean(item.model) || inNomusic,
+            });
         });
-    }, [items, selectedFolder, searchQuery, sortBy]);
+        return map;
+    }, [items, projects]);
+
+    // Identical files: path -> how many copies exist
+    const dupMap = useMemo(() => {
+        const map = new Map();
+        dupData.groups.forEach((g) => g.paths.forEach((p) => map.set(normalizePath(p), g.paths.length)));
+        return map;
+    }, [dupData]);
+
+    // Files in the selected folder that match the search box
+    const scopeItems = useMemo(() => {
+        const query = searchQuery.toLowerCase();
+        return items.filter(item => {
+            const normalizedPath = normalizePath(item.result_files?.[0]);
+            const { category, subfolder } = getFolderInfo(item);
+            if (selectedFolder.category !== 'all' && category !== selectedFolder.category) return false;
+            if (selectedFolder.subfolder === null) {
+                if (subfolder !== '(Direct Files)') return false;
+            } else if (subfolder !== selectedFolder.subfolder) {
+                return false;
+            }
+            return normalizedPath.includes(query) || (item.title || '').toLowerCase().includes(query) || (item.filename || '').toLowerCase().includes(query);
+        });
+    }, [items, selectedFolder, searchQuery]);
+
+    const matchesType = (item, type) => {
+        const info = processInfo.get(item.task_id);
+        switch (type) {
+            case 'video': return isVideoLike(item);
+            case 'audio': return !isVideoLike(item);
+            case 'processed': return Boolean(info?.project || info?.separated);
+            case 'unprocessed': return !info?.project && !info?.separated;
+            case 'duplicates': return dupMap.has(normalizePath(item.result_files?.[0]));
+            default: return true;
+        }
+    };
+
+    const typeCounts = useMemo(() => {
+        const counts = { all: scopeItems.length };
+        ['video', 'audio', 'processed', 'unprocessed', 'duplicates'].forEach((t) => {
+            counts[t] = scopeItems.filter((i) => matchesType(i, t)).length;
+        });
+        return counts;
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [scopeItems, processInfo, dupMap]);
+
+    const filteredItems = useMemo(() => {
+        const list = scopeItems.filter((i) => matchesType(i, typeFilter));
+        const nameOf = (i) => baseName(i.result_files?.[0]).toLowerCase();
+        return list.sort((a, b) => {
+            switch (sortBy) {
+                case 'date_asc': return (a.created_at || 0) - (b.created_at || 0);
+                case 'name': return nameOf(a).localeCompare(nameOf(b), undefined, { numeric: true });
+                case 'size': return (b.size_bytes || 0) - (a.size_bytes || 0);
+                case 'duration': return parseDuration(b.metadata?.duration) - parseDuration(a.metadata?.duration);
+                default:
+                    return (b.created_at || 0) - (a.created_at || 0);
+            }
+        });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [scopeItems, typeFilter, sortBy, processInfo, dupMap]);
 
     // Pagination
     const [currentPage, setCurrentPage] = useState(1);
-    const [pageSize, setPageSize] = useState(50);
+    const [pageSize, setPageSize] = useState(savedView.pageSize || 50);
 
     // Modal state for delete confirmations
     const [deleteConfirm, setDeleteConfirm] = useState(null); // { type: 'single' | 'bulk', id?: string, path?: string, count?: number }
@@ -187,7 +236,7 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, isA
     const searchInputRef = useRef(null);
 
     // In-browser Audio Player
-    const { playTrack, currentTrack, isPlaying } = useAudioPlayer();
+    const { playTrack, currentTrack, isPlaying, togglePlay } = useAudioPlayer();
 
     const getItemPath = (item) => item?.result_files?.[0] || item?.file_path || item?.source_file || item?.path;
 
@@ -250,10 +299,12 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, isA
         abortControllerRef.current = new AbortController();
 
         try {
-            const [libRes, foldRes] = await Promise.allSettled([
+            const [libRes, foldRes, projRes] = await Promise.allSettled([
                 libraryAPI.get({ signal: abortControllerRef.current.signal }),
-                libraryAPI.getFolders()
+                libraryAPI.getFolders(),
+                libraryAPI.getProjectsIndex()
             ]);
+            if (projRes.status === 'fulfilled') setProjects(projRes.value?.data?.projects || []);
 
             if (libRes.status === 'fulfilled' && libRes.value?.data) {
                 setItems(Array.isArray(libRes.value.data) ? libRes.value.data : []);
@@ -275,10 +326,12 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, isA
 
     const silentRefresh = async () => {
         try {
-            const [libRes, foldRes] = await Promise.allSettled([
+            const [libRes, foldRes, projRes] = await Promise.allSettled([
                 libraryAPI.get(),
-                libraryAPI.getFolders()
+                libraryAPI.getFolders(),
+                libraryAPI.getProjectsIndex()
             ]);
+            if (projRes.status === 'fulfilled') setProjects(projRes.value?.data?.projects || []);
             if (libRes.status === 'fulfilled' && libRes.value?.data) {
                 setItems(Array.isArray(libRes.value.data) ? libRes.value.data : []);
             }
@@ -353,7 +406,16 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, isA
 
     const handleRefresh = async () => {
         // The list and the folder sizes are independent: load them together
+        fetchDuplicates();
         await Promise.all([fetchLibrary(), fetchFolderSizes()]);
+    };
+
+    // Identical-file scan runs in the background; it never blocks the list
+    const fetchDuplicates = async () => {
+        try {
+            const res = await libraryAPI.getDuplicates();
+            setDupData({ groups: res.data?.groups || [], reclaimable_bytes: res.data?.reclaimable_bytes || 0 });
+        } catch (_) { /* optional feature */ }
     };
 
     const executeDelete = async (taskId, filePath) => {
@@ -639,7 +701,7 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, isA
     // Reset to page 1 whenever the filtered set changes shape
     useEffect(() => {
         setCurrentPage(1);
-    }, [searchQuery, selectedFolder, sortBy, pageSize]);
+    }, [searchQuery, selectedFolder, sortBy, pageSize, typeFilter]);
 
     // Clamp current page if items were deleted and it now overshoots the page count
     useEffect(() => {
@@ -667,32 +729,144 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, isA
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isActive]);
 
-    // Keyboard Shortcuts
+    // Remember the view
+    useEffect(() => {
+        saveView({ selectedFolder, sortBy, typeFilter, searchQuery, sidebarOpen, pageSize });
+    }, [selectedFolder, sortBy, typeFilter, searchQuery, sidebarOpen, pageSize]);
+
+    // Narrow layout when the table area is small (not the window): hides secondary columns
+    useEffect(() => {
+        const el = mainRef.current;
+        if (!el || typeof ResizeObserver === 'undefined') return undefined;
+        const ro = new ResizeObserver(([entry]) => setCompact(entry.contentRect.width < 760));
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, []);
+
+    // Bulk helpers
+    const selectedObjects = items.filter((i) => selectedItems.includes(i.task_id));
+
+    const moveTargets = useMemo(() => {
+        const list = [];
+        ['download', 'nomusic'].forEach((cat) => {
+            const label = cat === 'download' ? 'Download' : 'NoMusic';
+            list.push({ value: `${cat}::`, label: `${label} (root)` });
+            (folderTree[cat].subfolders || [])
+                .filter(([name]) => name !== '(Direct Files)')
+                .forEach(([name]) => list.push({ value: `${cat}::${name}`, label: `${label} / ${name}` }));
+        });
+        return list;
+    }, [folderTree]);
+
+    const handleBulkMove = (value) => {
+        const [category, sub] = value.split('::');
+        const payload = JSON.stringify({
+            task_ids: selectedObjects.map((i) => i.task_id),
+            file_paths: selectedObjects.map((i) => i.result_files?.[0]).filter(Boolean),
+        });
+        handleDropOnFolder(category, sub, { preventDefault() {}, dataTransfer: { getData: () => payload } });
+    };
+
+    const openInStudio = (item) => {
+        const info = processInfo.get(item.task_id);
+        if (info?.project && onOpenProject) {
+            onOpenProject(info.project.id);
+            return;
+        }
+        const path = getItemPath(item);
+        if (path) onSendToStudio?.(path);
+    };
+
+    // Files dragged in from Explorer are copied into the current download folder
+    const importDroppedFiles = async (fileList) => {
+        const files = Array.from(fileList || []);
+        if (files.length === 0) return;
+        const target = selectedFolder.category === 'nomusic' ? '' : (selectedFolder.subfolder || '');
+        const loading = toast.loading(`Importing ${files.length} file${files.length !== 1 ? 's' : ''}...`);
+        try {
+            const res = await libraryAPI.importFiles(files, target);
+            const saved = res.data?.saved?.length || 0;
+            const skipped = res.data?.skipped?.length || 0;
+            toast.success(`Imported ${saved} file${saved !== 1 ? 's' : ''}${skipped ? `, skipped ${skipped} unsupported` : ''}`, { id: loading });
+            await handleRefresh();
+        } catch (err) {
+            toast.error(err.response?.data?.detail || 'Import failed', { id: loading });
+        }
+    };
+
+    // Keyboard: arrows move, Enter/Space play, Del deletes, Ctrl+A selects all, Esc clears
     useEffect(() => {
         const handleKeyDown = (e) => {
-            if (deleteConfirm || showNewFolderModal) return;
+            if (!isActive || deleteConfirm || showNewFolderModal || videoPreview || renameConfirm) return;
+            const tag = e.target?.tagName;
+            const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable;
 
             if (e.key === 'Escape') {
-                if (selectedItems.length > 0) {
-                    setSelectedItems([]);
-                }
-                if (contextMenu) {
-                    setContextMenu(null);
-                }
-                if (showNewFolderModal) {
-                    setShowNewFolderModal(false);
-                }
+                if (selectedItems.length > 0) setSelectedItems([]);
+                if (contextMenu) setContextMenu(null);
+                return;
             }
 
             if ((e.ctrlKey || e.metaKey) && e.key === 'f') {
                 e.preventDefault();
                 searchInputRef.current?.focus();
+                return;
+            }
+            if (typing || e.altKey) return;
+
+            if ((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A')) {
+                e.preventDefault();
+                setSelectedItems(filteredItems.map((i) => i.task_id));
+                return;
+            }
+            if (e.ctrlKey || e.metaKey) return;
+
+            const ids = paginatedItems.map((i) => i.task_id);
+            const focusId = selectedItems.length ? selectedItems[selectedItems.length - 1] : null;
+
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                if (ids.length === 0) return;
+                e.preventDefault();
+                const cur = focusId ? ids.indexOf(focusId) : -1;
+                const next = Math.max(0, Math.min(ids.length - 1, cur + (e.key === 'ArrowDown' ? 1 : -1)));
+                const nextId = ids[next];
+                if (e.shiftKey && lastClickedRef.current) {
+                    const a = ids.indexOf(lastClickedRef.current);
+                    const [from, to] = a < next ? [a, next] : [next, a];
+                    setSelectedItems(ids.slice(from, to + 1));
+                } else {
+                    lastClickedRef.current = nextId;
+                    setSelectedItems([nextId]);
+                }
+                requestAnimationFrame(() =>
+                    document.querySelector(`[data-task-id="${nextId}"]`)?.scrollIntoView({ block: 'nearest' })
+                );
+                return;
+            }
+
+            const focused = focusId ? items.find((i) => i.task_id === focusId) : null;
+            if ((e.key === 'Enter' || e.key === ' ') && focused) {
+                e.preventDefault();
+                const same = currentTrack?.path === getItemPath(focused);
+                if (e.key === ' ' && same && !isVideoLike(focused)) togglePlay?.();
+                else handlePlayInBrowser(focused);
+                return;
+            }
+            if ((e.key === 'Delete' || e.key === 'Backspace') && selectedItems.length > 0) {
+                e.preventDefault();
+                if (selectedItems.length === 1) {
+                    const only = items.find((i) => i.task_id === selectedItems[0]);
+                    if (only) handleDelete(only.task_id, only.result_files?.[0]);
+                } else {
+                    handleBulkDelete();
+                }
             }
         };
 
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [selectedItems, contextMenu, deleteConfirm, showNewFolderModal]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [isActive, selectedItems, contextMenu, deleteConfirm, showNewFolderModal, videoPreview, renameConfirm, filteredItems, paginatedItems, items, currentTrack]);
 
     const toggleFolderExpand = (category, e) => {
         e.stopPropagation();
@@ -721,7 +895,26 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, isA
             />
 
             {/* Main Content Area */}
-            <div className="flex-1 min-w-0 space-y-4">
+            <div
+                ref={mainRef}
+                className={`flex-1 min-w-0 space-y-4 rounded-2xl transition ${isFileDropActive ? 'ring-2 ring-primary-400/70 ring-offset-4 ring-offset-dark-950' : ''}`}
+                onDragOver={(e) => {
+                    if (e.dataTransfer?.types?.includes('Files')) {
+                        e.preventDefault();
+                        setIsFileDropActive(true);
+                    }
+                }}
+                onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget)) setIsFileDropActive(false);
+                }}
+                onDrop={(e) => {
+                    if (e.dataTransfer?.files?.length) {
+                        e.preventDefault();
+                        setIsFileDropActive(false);
+                        importDroppedFiles(e.dataTransfer.files);
+                    }
+                }}
+            >
                 <LibraryToolbar
                     sidebarOpen={sidebarOpen}
                     setSidebarOpen={setSidebarOpen}
@@ -739,9 +932,10 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, isA
                     selectedItems={selectedItems}
                     filteredItems={filteredItems}
                     selectAll={selectAll}
-                    handleBulkSeparate={handleBulkSeparate}
-                    isBulkSeparating={isBulkSeparating}
-                    handleBulkDelete={handleBulkDelete}
+                    typeFilter={typeFilter}
+                    setTypeFilter={setTypeFilter}
+                    typeCounts={typeCounts}
+                    reclaimableBytes={dupData.reclaimable_bytes}
                 />
 
                 <LibraryTable
@@ -771,6 +965,24 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, isA
                     totalPages={totalPages}
                     pageSize={pageSize}
                     setPageSize={setPageSize}
+                    compact={compact}
+                    processInfo={processInfo}
+                    dupMap={dupMap}
+                    openInStudio={openInStudio}
+                    openProject={onOpenProject}
+                    typeFilter={typeFilter}
+                    clearFilters={() => { setTypeFilter('all'); setSearchQuery(''); }}
+                />
+
+                <LibraryBulkBar
+                    count={selectedItems.length}
+                    moveTargets={moveTargets}
+                    onMove={handleBulkMove}
+                    onSeparate={handleBulkSeparate}
+                    isSeparating={isBulkSeparating}
+                    onOpenInStudio={() => selectedObjects[0] && openInStudio(selectedObjects[0])}
+                    onDelete={handleBulkDelete}
+                    onClear={() => setSelectedItems([])}
                 />
             </div>
 

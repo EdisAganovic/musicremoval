@@ -9,6 +9,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { TIGER_TARGETS, ROFORMER_MODELS } from "./separationConstants";
+import { InfoHint } from "../audiostudio/components/InfoHint";
 import GpuWorkloadStats from "../GpuWorkloadStats";
 
 export const SeparationV2View = ({
@@ -300,6 +301,9 @@ export const SeparationV2View = ({
                 </select>
               ) : model === "tiger" ? (
                 <>
+                  <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-gray-300">
+                    What to keep <InfoHint topic="tigerTargets" />
+                  </div>
                   <select
                     value={tigerTarget}
                     onChange={(e) => setTigerTarget(e.target.value)}
@@ -356,7 +360,7 @@ export const SeparationV2View = ({
               <div className="grid gap-2 sm:grid-cols-2 text-xs text-gray-300">
                 {!isAudioOnlyInput && (
                   <label className="flex cursor-pointer items-center justify-between gap-2 rounded-lg bg-dark-900/60 px-2.5 py-2">
-                    <span title="Copies H.264 video when possible. Other codecs are converted to H.264. Output is always MP4 with AAC audio.">Copy H.264 video if possible</span>
+                    <span className="flex items-center gap-1.5">Copy H.264 video if possible<InfoHint topic="copyVideo" /></span>
                     <input
                       className="h-4 w-4 accent-primary-500"
                       type="checkbox"
@@ -368,7 +372,7 @@ export const SeparationV2View = ({
                   </label>
                 )}
                 <label className="flex cursor-pointer items-center justify-between gap-2 rounded-lg bg-dark-900/60 px-2.5 py-2">
-                  <span>Remove silence</span>
+                  <span className="flex items-center gap-1.5">Remove silence<InfoHint topic="removeSilence" /></span>
                   <input
                     className="h-4 w-4 accent-primary-500"
                     type="checkbox"

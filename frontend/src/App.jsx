@@ -127,6 +127,7 @@ function AppContent() {
   const [libraryFileToSeparate, setLibraryFileToSeparate] = useState(null);
   const [libraryFileToAnalyze, setLibraryFileToAnalyze] = useState(null);
   const [studioFileToOpen, setStudioFileToOpen] = useState(null);
+  const [studioProjectToOpen, setStudioProjectToOpen] = useState(null);
   const [bulkSeparateBatchId, setBulkSeparateBatchId] = useState(null);
   const [showConsole, setShowConsole] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -693,6 +694,8 @@ function AppContent() {
                     isActive={activeTab === 'studio'}
                     initialFilePath={studioFileToOpen}
                     onClearInitialFile={() => setStudioFileToOpen(null)}
+                    initialProjectId={studioProjectToOpen}
+                    onClearInitialProject={() => setStudioProjectToOpen(null)}
                   />
                 </ErrorBoundary>
               </Suspense>
@@ -732,6 +735,10 @@ function AppContent() {
             <ErrorBoundary label="Library">
               <LibraryTab
                 isActive={activeTab === 'library'}
+                onOpenProject={(projectId) => {
+                  setStudioProjectToOpen(projectId);
+                  setActiveTab('studio');
+                }}
                 onSeparate={(filePath) => {
                   setLibraryFileToSeparate(filePath);
                   setActiveTab('separation');

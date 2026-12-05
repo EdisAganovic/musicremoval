@@ -5,7 +5,7 @@ import os
 import hashlib
 import json
 import subprocess
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, UploadFile, File, Form
 from fastapi.responses import FileResponse
 from typing import List
 
@@ -259,6 +259,16 @@ async def get_library(force: bool = False):
 
         # 3. Sort by created_at timestamp (newest first)
         library.sort(key=lambda x: x.get("created_at", 0), reverse=True)
+
+        # File size for sorting/filtering in the UI (a stat per file is cheap)
+        for entry in library:
+            if not isinstance(entry, dict):
+                continue
+            try:
+                rf = (entry.get("result_files") or [None])[0]
+                entry["size_bytes"] = os.path.getsize(rf) if rf else 0
+            except OSError:
+                entry["size_bytes"] = 0
         
         # Save library to SQLite only if changes were made
         if new_items_added > 0:
@@ -276,6 +286,114 @@ async def get_library(force: bool = False):
 
     import asyncio
     return await asyncio.to_thread(scan_library)
+
+
+@router.get("/library/projects-index")
+async def library_projects_index():
+    """Studio projects with their source file names, so the Library can show which files already have a project."""
+    def scan():
+        root = os.path.abspath("projects")
+        out = []
+        if not os.path.isdir(root):
+            return out
+        for pid in os.listdir(root):
+            pj = os.path.join(root, pid, "project.json")
+            if not os.path.isfile(pj):
+                continue
+            try:
+                with open(pj, "r", encoding="utf-8") as f:
+                    d = json.load(f)
+            except Exception:
+                continue
+            out.append({
+                "id": d.get("id", pid),
+                "name": d.get("name", ""),
+                "source_name": d.get("source_name", ""),
+                "source_path": d.get("source_raw") or d.get("video_file") or "",
+                "track_count": len(d.get("tracks", [])),
+            })
+        return out
+    import asyncio
+    return {"projects": await asyncio.to_thread(scan)}
+
+
+@router.get("/library/duplicates")
+async def library_duplicates():
+    """Groups of identical files (same size and same start/end bytes) across the library."""
+    def scan():
+        by_size = {}
+        for item in get_full_library():
+            if not isinstance(item, dict):
+                continue
+            rf = (item.get("result_files") or [None])[0]
+            if not rf or not os.path.isfile(rf):
+                continue
+            try:
+                size = os.path.getsize(rf)
+            except OSError:
+                continue
+            if size > 0:
+                by_size.setdefault(size, []).append(os.path.abspath(rf))
+
+        def fingerprint(path, size):
+            h = hashlib.sha1()
+            h.update(str(size).encode())
+            with open(path, "rb") as f:
+                h.update(f.read(262144))
+                if size > 524288:
+                    f.seek(max(0, size - 262144))
+                    h.update(f.read(262144))
+            return h.hexdigest()
+
+        groups = []
+        for size, paths in by_size.items():
+            if len(paths) < 2:
+                continue
+            buckets = {}
+            for path in paths:
+                try:
+                    buckets.setdefault(fingerprint(path, size), []).append(path)
+                except OSError:
+                    continue
+            for same in buckets.values():
+                if len(same) > 1:
+                    groups.append({"size": size, "paths": same})
+        groups.sort(key=lambda g: g["size"] * (len(g["paths"]) - 1), reverse=True)
+        return groups
+
+    import asyncio
+    groups = await asyncio.to_thread(scan)
+    reclaimable = sum(g["size"] * (len(g["paths"]) - 1) for g in groups)
+    return {"groups": groups, "reclaimable_bytes": reclaimable}
+
+
+@router.post("/library/import")
+async def library_import(files: List[UploadFile] = File(...), subfolder: str = Form("")):
+    """Adds files dropped onto the Library to the download folder (or one of its subfolders)."""
+    import shutil
+    base = DOWNLOAD_DIR
+    sub = os.path.basename(subfolder.strip()) if subfolder else ""
+    if sub and sub != "(Direct Files)":
+        base = os.path.join(DOWNLOAD_DIR, sub)
+    os.makedirs(base, exist_ok=True)
+    allowed = {'.mp4', '.mkv', '.webm', '.avi', '.mov', '.m4v', '.mp3', '.m4a', '.wav', '.flac', '.aac', '.ogg', '.opus', '.wma'}
+    saved, skipped = [], []
+    for up in files:
+        name = os.path.basename(up.filename or "")
+        stem, ext = os.path.splitext(name)
+        if not name or ext.lower() not in allowed:
+            skipped.append(name or "(unnamed)")
+            continue
+        target = os.path.join(base, name)
+        n = 1
+        while os.path.exists(target):
+            target = os.path.join(base, f"{stem} ({n}){ext}")
+            n += 1
+        with open(target, "wb") as out:
+            shutil.copyfileobj(up.file, out)
+        saved.append(os.path.basename(target))
+    invalidate_library_cache()
+    return {"saved": saved, "skipped": skipped}
 
 
 @router.post("/delete-file")

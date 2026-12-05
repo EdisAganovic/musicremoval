@@ -1,5 +1,6 @@
 import React from "react";
 import { Video, Scissors, Zap, Monitor } from "lucide-react";
+import { InfoHint } from "../audiostudio/components/InfoHint";
 
 export const VideoProcessingOptions = ({
   skipVideoEncoding,
@@ -38,6 +39,7 @@ export const VideoProcessingOptions = ({
             <span className="text-sm font-bold text-gray-200 group-hover:text-white transition-colors flex items-center gap-2">
               <Video className="w-4 h-4 text-emerald-400" />
               Copy H.264 video if possible
+              <InfoHint topic="copyVideo" />
             </span>
             <span className="text-[10px] text-gray-500">
               MP4 + AAC output; other video codecs are converted to H.264
@@ -67,10 +69,11 @@ export const VideoProcessingOptions = ({
           <div className="flex flex-col">
             <span className="text-sm font-bold text-gray-200 group-hover:text-white transition-colors flex items-center gap-2">
               <Scissors className="w-4 h-4 text-primary-400" />
-              Remove Silence (1s Padding)
+              Remove silence
+              <InfoHint topic="removeSilence" />
             </span>
             <span className="text-[10px] text-gray-500">
-              Cuts silence gaps with 1s padding
+              Cuts pauses over 2s, keeps 1s around speech
             </span>
           </div>
         </label>

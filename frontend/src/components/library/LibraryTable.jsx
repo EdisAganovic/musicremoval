@@ -37,6 +37,13 @@ export const LibraryTable = ({
   totalPages,
   pageSize,
   setPageSize,
+  compact,
+  processInfo,
+  dupMap,
+  openInStudio,
+  openProject,
+  typeFilter,
+  clearFilters,
 }) => {
   if (isLoading) {
     return (
@@ -58,6 +65,22 @@ export const LibraryTable = ({
         <p className="text-gray-600 text-sm mt-2">
           Download or process files to see them here.
         </p>
+      </div>
+    );
+  }
+
+  if (filteredItems.length === 0 && typeFilter !== "all") {
+    return (
+      <div className="text-center py-16 bg-dark-900/50 rounded-lg border border-white/5">
+        <Search className="w-12 h-12 mx-auto text-gray-600 mb-3" />
+        <p className="text-gray-300 font-medium text-lg">Nothing matches this filter here</p>
+        <button
+          type="button"
+          onClick={clearFilters}
+          className="mt-4 px-4 py-2 rounded-xl bg-primary-500/20 hover:bg-primary-500/30 text-primary-200 text-sm font-bold border border-primary-400/30 cursor-pointer"
+        >
+          Show all files
+        </button>
       </div>
     );
   }
@@ -118,9 +141,17 @@ export const LibraryTable = ({
     <>
       <div className="overflow-hidden rounded-lg border border-white/10 shadow-xl">
         <table className="w-full table-fixed">
+          <colgroup>
+            <col style={{ width: 76 }} />
+            <col />
+            <col style={{ width: compact ? 64 : 84 }} />
+            {!compact && <col style={{ width: 84 }} />}
+            {!compact && <col style={{ width: 120 }} />}
+            <col style={{ width: compact ? 84 : 190 }} />
+          </colgroup>
           <thead className="bg-dark-900/80 border-b border-white/10">
             <tr className="text-xs font-bold uppercase tracking-wider text-gray-400">
-              <th className="px-4 py-2.5 text-left w-12">
+              <th className="px-3 py-2.5 text-left">
                 <input
                   type="checkbox"
                   checked={
@@ -132,13 +163,10 @@ export const LibraryTable = ({
                 />
               </th>
               <th className="px-4 py-2.5 text-left">File</th>
-              <th className="px-4 py-2.5 text-left w-20 sm:w-24">Dur.</th>
-              <th className="px-4 py-2.5 text-left w-24 hidden md:table-cell">
-                Quality
-              </th>
-              <th className="px-4 py-2.5 text-right w-[140px] sm:w-44">
-                Actions
-              </th>
+              <th className="px-3 py-2.5 text-left">Dur.</th>
+              {!compact && <th className="px-3 py-2.5 text-left">Size</th>}
+              {!compact && <th className="px-3 py-2.5 text-left">Quality</th>}
+              <th className="px-3 py-2.5 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-white/5">
@@ -167,6 +195,11 @@ export const LibraryTable = ({
                   onSeparate={onSeparate}
                   onAnalyze={onAnalyze}
                   handleDelete={handleDelete}
+                  compact={compact}
+                  processInfo={processInfo?.get(item.task_id)}
+                  duplicateCount={dupMap?.get(String(item.result_files?.[0] || "").replace(/\\/g, "/").toLowerCase())}
+                  openInStudio={openInStudio}
+                  openProject={openProject}
                 />
               );
             })}

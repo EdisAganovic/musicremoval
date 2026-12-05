@@ -8,10 +8,9 @@ import {
   Search,
   CheckSquare,
   Square,
-  Loader2,
-  AudioLines,
-  Trash2,
 } from "lucide-react";
+import { SORT_OPTIONS } from "./libraryUtils.js";
+import { LibraryFilterChips } from "./LibraryFilterChips.jsx";
 
 export const LibraryToolbar = ({
   sidebarOpen,
@@ -30,9 +29,10 @@ export const LibraryToolbar = ({
   selectedItems,
   filteredItems,
   selectAll,
-  handleBulkSeparate,
-  isBulkSeparating,
-  handleBulkDelete,
+  typeFilter,
+  setTypeFilter,
+  typeCounts,
+  reclaimableBytes,
 }) => {
   return (
     <>
@@ -180,8 +180,11 @@ export const LibraryToolbar = ({
           onChange={(e) => setSortBy(e.target.value)}
           className="bg-dark-800 text-white text-sm border border-white/10 rounded-xl px-3 py-2 outline-none focus:border-primary-500/50 transition-colors cursor-pointer"
         >
-          <option value="date">Date</option>
-          <option value="duration">Duration</option>
+          {SORT_OPTIONS.map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.label}
+            </option>
+          ))}
         </select>
 
         {/* Select All */}
@@ -199,36 +202,14 @@ export const LibraryToolbar = ({
           )}
         </button>
 
-        {/* Bulk Separate */}
-        {selectedItems.length > 0 && (
-          <button
-            type="button"
-            onClick={handleBulkSeparate}
-            disabled={isBulkSeparating}
-            className="px-3 py-2 bg-emerald-600/10 hover:bg-emerald-600/20 disabled:opacity-50 disabled:cursor-not-allowed text-emerald-400 hover:text-emerald-300 text-sm font-bold rounded-xl transition-all border border-emerald-500/20 flex items-center gap-2 cursor-pointer"
-            title="Separate vocals for all selected files"
-          >
-            {isBulkSeparating ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <AudioLines className="w-4 h-4" />
-            )}
-            <span>Separate {selectedItems.length}</span>
-          </button>
-        )}
-
-        {/* Bulk Delete */}
-        {selectedItems.length > 0 && (
-          <button
-            type="button"
-            onClick={handleBulkDelete}
-            className="px-3 py-2 bg-red-600/20 hover:bg-red-600/30 text-red-400 hover:text-red-300 text-sm font-bold rounded-xl transition-all border border-red-500/20 flex items-center gap-2 cursor-pointer"
-          >
-            <Trash2 className="w-4 h-4" />
-            <span>Delete {selectedItems.length}</span>
-          </button>
-        )}
       </div>
+
+      <LibraryFilterChips
+        typeFilter={typeFilter}
+        setTypeFilter={setTypeFilter}
+        counts={typeCounts}
+        reclaimableBytes={reclaimableBytes}
+      />
     </>
   );
 };

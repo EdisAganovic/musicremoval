@@ -128,7 +128,7 @@ async def lifespan(app_instance: FastAPI):
 app = FastAPI(
     title="Audio Splitter Pro API",
     description="API for vocal separation, audio studio, and media downloading",
-    version="0.0.22",
+    version="0.0.23",
     lifespan=lifespan,
 )
 

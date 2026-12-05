@@ -2,6 +2,7 @@ import React from "react";
 import { motion } from "framer-motion";
 import { Music, Zap } from "lucide-react";
 import { TIGER_TARGETS, ROFORMER_MODELS } from "./separationConstants";
+import { InfoHint } from "../audiostudio/components/InfoHint";
 
 export const ModelSettingsPanel = ({
   model,
@@ -106,7 +107,7 @@ export const ModelSettingsPanel = ({
 
             {/* Target Stem Selector */}
             <div className="space-y-1">
-              <span className="text-[11px] font-semibold text-gray-300 uppercase">Target Extraction Track:</span>
+              <span className="flex items-center gap-1.5 text-[11px] font-semibold text-gray-300 uppercase">Target Extraction Track: <InfoHint topic="tigerTargets" /></span>
               <div className="relative">
                 <select
                   value={tigerTarget}

@@ -22,7 +22,7 @@ import { MinimapScrollbar } from "./audiostudio/components/MinimapScrollbar";
 import { StudioToolbar } from "./audiostudio/components/StudioToolbar";
 import { StudioModals } from "./audiostudio/modals/StudioModals";
 
-function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitialFile }) {
+function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitialFile, initialProjectId = null, onClearInitialProject }) {
   // -------------------------------------------------------------
   // STATE MANAGEMENT
   // -------------------------------------------------------------
@@ -295,6 +295,13 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
       setError("Failed to fetch audio studio projects");
     }
   }, [activeProject, handleSelectProject]);
+
+  // Open an existing project handed over from the Library
+  useEffect(() => {
+    if (!isActive || !initialProjectId) return;
+    handleSelectProject(initialProjectId);
+    onClearInitialProject?.();
+  }, [isActive, initialProjectId, handleSelectProject, onClearInitialProject]);
 
   const handedOffPathRef = useRef(null);
   useEffect(() => {

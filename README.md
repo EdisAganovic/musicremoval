@@ -1,10 +1,10 @@
 # Audio Splitter Pro
 
-**Version:** 0.0.22 | **Last Updated:** 2026-12-06
+**Version:** 0.0.23 | **Last Updated:** 2026-12-06
 
 A professional AI-powered vocal separation and audio workstation tool with a modern web interface. Remove vocals or background music from any video/audio file using state-of-the-art AI engines (Demucs, Spleeter, Roformer & TIGER-DnR), then refine the result in a built-in multi-track Audio Studio.
 
-![Version](https://img.shields.io/badge/version-0.0.22-emerald)
+![Version](https://img.shields.io/badge/version-0.0.23-emerald)
 ![Python](https://img.shields.io/badge/python-3.11+-blue.svg)
 ![FastAPI](https://img.shields.io/badge/fastapi-0.129+-green.svg)
 ![React](https://img.shields.io/badge/react-18.0+-61dafb.svg)
@@ -687,6 +687,11 @@ _Times include both Spleeter + Demucs processing with alignment_
 ## 📝 Changelog
 
 See [docs/backend_changelog.md](docs/backend_changelog.md) and [docs/frontend_changelog.md](docs/frontend_changelog.md) for detailed version history.
+
+### v0.0.23 (2026-12-06)
+- ✅ **Library**: Readable file names on narrow windows, floating bulk-action bar (Separate, Open in Studio, Move to, Delete), quick filters (Video, Audio, Not processed, Processed, Duplicates) and more sort options
+- ✅ **Library**: "Project" badges that open the Studio project, file sizes, duplicate detection, keyboard navigation, drag files in from Explorer to import, and the view is remembered
+- ✅ **Help built in**: ⓘ explanations for Copy H.264 video, Remove silence and the TIGER targets (SFX and Foley explained); plainer labels for sound effects
 
 ### v0.0.22 (2026-12-06)
 - ✅ **Audio Studio**: Redesigned selection overlay with curved fade ramps that adapts to short and long selections; fade in and fade out can each be switched off

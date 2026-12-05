@@ -33,6 +33,30 @@ export const HELP = {
       "Muted tracks, solo, volume, pan and your cuts are all applied. The result is saved to the nomusic folder and the project folder.",
     ],
   },
+  copyVideo: {
+    title: "Copy H.264 video",
+    body: [
+      "When your video is already H.264 (the most common format), it is copied into the result as-is instead of being re-encoded. That is much faster and loses no picture quality.",
+      "If the video uses another codec, it is converted to H.264 anyway so it plays everywhere.",
+      "The result is always an MP4 file with AAC audio. Turn this off only if you want to change the resolution.",
+    ],
+  },
+  removeSilence: {
+    title: "Remove silence",
+    body: [
+      "Cuts out the quiet gaps from the result. Any pause longer than 2 seconds is shortened, and 1 second of quiet is kept before and after each spoken part so it does not sound chopped.",
+      "The finished file will be shorter than the original. Useful for long recordings with lots of dead air.",
+    ],
+  },
+  tigerTargets: {
+    title: "What TIGER can extract",
+    body: [
+      "TIGER splits a mix into three parts: dialogue (speech), sound effects and music. Pick which of them you want to keep.",
+      "SFX means sound effects: everything that is neither speech nor music, such as explosions, impacts, engines, crowds and ambient noise.",
+      "Foley is a film term for everyday sounds recorded or recreated to match the picture, for example footsteps, rustling clothes, doors and objects being handled. It is part of the sound effects.",
+      "Dialogue + sound effects removes only the music. Sound effects only keeps no speech and no music.",
+    ],
+  },
   exportMix: {
     title: "Export mix",
     body: [

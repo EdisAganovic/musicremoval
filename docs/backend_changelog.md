@@ -1,5 +1,13 @@
 # Backend Changelog
 
+## [0.0.23] - 2026-12-06 🚀
+
+### [Added]
+- `GET /api/library/projects-index`: Studio projects and their source names.
+- `GET /api/library/duplicates`: groups of identical files and reclaimable bytes.
+- `POST /api/library/import`: copy dropped files into the download folder (or a subfolder).
+- Library items now include `size_bytes`.
+
 ## [0.0.22] - 2026-12-06 🚀
 
 No backend API changes; version bump only.

@@ -51,7 +51,7 @@ export function SeparationPassModal({
               onChange={(e) => setPassModel(e.target.value)}
               className="w-full bg-[#1e293b] border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500"
             >
-              <option value="tiger">⚡ TIGER AI (3-Stem: Dialogue/Foley/Score - Fastest & Best for TV/Cartoons)</option>
+              <option value="tiger">⚡ TIGER AI (3-Stem: Dialogue/Sound effects/Music - Fastest & Best for TV/Cartoons)</option>
               <option value="roformer">👑 Mel-Band Roformer (State-of-the-Art Music/Vocal Bleed Removal)</option>
               <option value="demucs">🎸 Demucs v4 HT (High Fidelity 4-Stem/6-Stem Multi-Band)</option>
               <option value="spleeter">⚡ Spleeter Classic (Fast 2/4/5 Stems)</option>
@@ -68,8 +68,8 @@ export function SeparationPassModal({
                   onChange={(e) => setPassTigerTarget(e.target.value)}
                   className="w-full bg-[#1e293b] border border-gray-700 rounded-lg px-3 py-1.5 text-xs text-white"
                 >
-                  <option value="dialogue_sfx">Dialogue + SFX Separation (Preserve Foley, Isolate Score)</option>
-                  <option value="all">Full 3-Way Stem Split (Dialogue, Foley Effects, Music Score)</option>
+                  <option value="dialogue_sfx">Dialogue + sound effects (remove music)</option>
+                  <option value="all">Full 3-way split (Dialogue, Sound effects, Music)</option>
                 </select>
               </div>
               <div>

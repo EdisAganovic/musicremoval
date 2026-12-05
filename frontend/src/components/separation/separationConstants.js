@@ -1,9 +1,9 @@
 import React from "react";
 
 export const TIGER_TARGETS = [
-  { id: "dialogue_sfx", name: "🎬 Dialogue + SFX (No Music)", desc: "Clean dialogue with 100% cartoon Foley & sound effects" },
+  { id: "dialogue_sfx", name: "🎬 Dialogue + sound effects (no music)", desc: "Keeps speech and all sound effects (SFX), removes only the music" },
   { id: "dialogue", name: "🗣️ Dialogue Only", desc: "Pure speech isolation (ideal for voiceovers / dubbing)" },
-  { id: "sfx", name: "💥 SFX / Foley Only", desc: "Pure cartoon sound effects, hits & atmosphere (no speech or music)" },
+  { id: "sfx", name: "💥 Sound effects only (SFX)", desc: "Only the sound effects: impacts, footsteps, ambience (no speech, no music)" },
   { id: "music", name: "🎼 Music Only", desc: "Isolates only the background musical score" }
 ];
 
