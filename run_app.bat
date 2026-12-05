@@ -24,7 +24,7 @@ if exist ".venv\Scripts\python.exe" (
 )
 
 if not exist ".venv\Scripts\python.exe" (
-    echo [System] Creating Python 3.11 virtual environment ^(.venv^)...
+    echo [System] Creating Python 3.11 virtual environment [.venv]...
     uv venv --python 3.11
     if errorlevel 1 (
         echo [ERROR] Failed to create Python 3.11 virtual environment.
@@ -33,9 +33,24 @@ if not exist ".venv\Scripts\python.exe" (
     )
 )
 
-".venv\Scripts\python.exe" -c "import uvicorn, fastapi" >nul 2>nul
-if errorlevel 1 (
-    echo [System] Installing Python dependencies into .venv ^(first-time setup^)...
+set "NEEDS_INSTALL=0"
+if not exist ".venv\Scripts\uvicorn.exe" set "NEEDS_INSTALL=1"
+if not exist ".venv\Lib\site-packages\torch" set "NEEDS_INSTALL=1"
+if not exist ".venv\Lib\site-packages\torchvision" set "NEEDS_INSTALL=1"
+if not exist ".venv\Lib\site-packages\torchaudio" set "NEEDS_INSTALL=1"
+
+if "%NEEDS_INSTALL%"=="1" (
+    where nvidia-smi >nul 2>nul
+    if not errorlevel 1 (
+        echo [System] NVIDIA GPU detected. Installing CUDA 12.8 PyTorch [torch, torchvision, torchaudio] directly...
+        uv pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
+        if errorlevel 1 (
+            echo [ERROR] Failed to install CUDA PyTorch packages.
+            pause
+            exit /b 1
+        )
+    )
+    echo [System] Installing application dependencies into .venv...
     uv pip install -e .
     if errorlevel 1 (
         echo [ERROR] Failed to install Python dependencies.
@@ -46,7 +61,7 @@ if errorlevel 1 (
 
 if exist "frontend\package.json" (
     if not exist "frontend\node_modules" (
-        echo [System] Installing frontend dependencies ^(npm install^)...
+        echo [System] Installing frontend dependencies [npm install]...
         pushd frontend
         call npm install
         if errorlevel 1 (

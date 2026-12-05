@@ -10,6 +10,7 @@ dependencies = [
     "demucs",
     "spleeter",
     "torch",
+    "torchvision",
     "torchaudio",
     "torchcodec==0.11.1",
     "requests",
