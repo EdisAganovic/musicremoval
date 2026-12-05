@@ -35,7 +35,7 @@ ALLOWED_ROOTS = [
 _library_cache = {
     "data": None,
     "timestamp": 0.0,
-    "ttl": 4.0  # seconds to serve directly from memory without re-scanning disk
+    "ttl": 15.0  # seconds to serve directly from memory without re-scanning disk
 }
 
 def invalidate_library_cache():
@@ -104,7 +104,7 @@ async def get_library(force: bool = False):
         NOMUSIC_EXTENSIONS = AUDIO_EXTENSIONS | VIDEO_EXTENSIONS
 
         new_items_added = 0
-        metadata_changed = False
+        pending_new_items = []
 
         # 1. Fast scan download folder (audio AND video)
         download_files = _fast_scan_dir_files(DOWNLOAD_DIR, VIDEO_EXTENSIONS | AUDIO_EXTENSIONS)
@@ -120,24 +120,17 @@ async def get_library(force: bool = False):
             existing_files.add(abs_norm)
             existing_ids.add(task_id)
             new_items_added += 1
+            pending_new_items.append((abs_norm, filename, task_id, None))
 
-            metadata = get_file_metadata_cached(abs_norm)
-            try:
-                file_mtime = os.path.getmtime(abs_norm)
-            except OSError:
-                file_mtime = time.time()
-
-            library.insert(0, {
-                "task_id": task_id,
-                "status": "completed",
-                "progress": 100,
-                "current_step": "Finished",
-                "result_files": [abs_norm],
-                "metadata": metadata,
-                "url": "",
-                "filename": filename,
-                "created_at": file_mtime
-            })
+        # Only hash nomusic files when there are actually missing/renamed entries with a known sha512 to relink
+        missing_by_sha = {}
+        for item in library:
+            if not isinstance(item, dict) or not item.get("sha512"):
+                continue
+            item_files = item.get("result_files") or []
+            item_path = item_files[0] if item_files else None
+            if not (item_path and os.path.exists(item_path)):
+                missing_by_sha.setdefault(item["sha512"], item)
 
         # 2. Fast scan nomusic folder
         nomusic_files = _fast_scan_dir_files(NOMUSIC_DIR, NOMUSIC_EXTENSIONS)
@@ -146,23 +139,8 @@ async def get_library(force: bool = False):
             if abs_norm in existing_files or abs_norm in active_task_files:
                 continue
 
-            # Compute or lookup SHA-512 content hash
-            file_sha512 = compute_file_sha512(abs_norm)
-
-            # Check if this file matches an existing library entry whose path was broken by user rename
-            matched_existing_item = None
-            if file_sha512:
-                for item in library:
-                    if not isinstance(item, dict) or item.get("sha512") != file_sha512:
-                        continue
-                    # Only relink entries whose file is gone; a live file with the
-                    # same hash is a copy, not a rename.
-                    item_files = item.get("result_files") or []
-                    item_path = item_files[0] if item_files else None
-                    if item_path and os.path.exists(item_path):
-                        continue
-                    matched_existing_item = item
-                    break
+            file_sha512 = compute_file_sha512(abs_norm) if missing_by_sha else None
+            matched_existing_item = missing_by_sha.pop(file_sha512, None) if file_sha512 else None
 
             if matched_existing_item:
                 # Re-link the existing entry with the new path and filename
@@ -195,25 +173,44 @@ async def get_library(force: bool = False):
             existing_files.add(abs_norm)
             existing_ids.add(task_id)
             new_items_added += 1
+            pending_new_items.append((abs_norm, filename, task_id, file_sha512))
 
-            metadata = get_file_metadata_cached(abs_norm)
-            try:
-                file_mtime = os.path.getmtime(abs_norm)
-            except OSError:
-                file_mtime = time.time()
+        if pending_new_items:
+            from concurrent.futures import ThreadPoolExecutor
 
-            library.insert(0, {
-                "task_id": task_id,
-                "status": "completed",
-                "progress": 100,
-                "current_step": "Finished",
-                "result_files": [abs_norm],
-                "metadata": metadata,
-                "sha512": file_sha512,
-                "url": "",
-                "filename": filename,
-                "created_at": file_mtime
-            })
+            def _probe_item(entry):
+                abs_norm, filename, task_id, file_sha512 = entry
+                metadata = get_file_metadata_cached(abs_norm)
+                try:
+                    file_mtime = os.path.getmtime(abs_norm)
+                except OSError:
+                    file_mtime = time.time()
+                item = {
+                    "task_id": task_id,
+                    "status": "completed",
+                    "progress": 100,
+                    "current_step": "Finished",
+                    "result_files": [abs_norm],
+                    "metadata": metadata,
+                    "url": "",
+                    "filename": filename,
+                    "created_at": file_mtime,
+                }
+                if file_sha512:
+                    item["sha512"] = file_sha512
+                return item
+
+            workers = min(8, len(pending_new_items))
+            if workers > 1:
+                with ThreadPoolExecutor(max_workers=workers) as pool:
+                    new_entries = list(pool.map(_probe_item, pending_new_items))
+            else:
+                new_entries = [_probe_item(pending_new_items[0])]
+
+            for entry in new_entries:
+                library.insert(0, entry)
+
+            save_metadata_cache()
 
         # 3. Sort by created_at timestamp (newest first)
         library.sort(key=lambda x: x.get("created_at", 0), reverse=True)

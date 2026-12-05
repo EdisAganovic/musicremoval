@@ -274,9 +274,6 @@ def get_full_library():
                 first_path = res_files[0] if (res_files and res_files[0]) else None
 
                 if first_path and os.path.exists(first_path):
-                    if not item.get("sha512") and os.path.isfile(first_path):
-                        item["sha512"] = compute_file_sha512(first_path)
-                        changed = True
                     valid_items.append(item)
                 else:
                     if item.get("sha512") and first_path:
