@@ -39,6 +39,7 @@ dependencies = [
     "huggingface-hub<=1.13.0",
     "safetensors",
     "torch-complex",
+    "typeguard",
 ]
 
 [project.scripts]
