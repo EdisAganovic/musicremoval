@@ -87,6 +87,16 @@ async def lifespan(app_instance: FastAPI):
     # Start background cleanup scheduler (runs every hour)
     await start_cleanup_scheduler(interval_seconds=3600)
 
+    # Warm the library cache in the background so the first visit to the Library tab is instant
+    async def _warm_library_cache():
+        try:
+            from routes.library import get_library
+            await get_library()
+        except Exception as exc:  # never let a warm-up failure affect startup
+            print(f"{Fore.YELLOW}Library warm-up skipped: {exc}{Style.RESET_ALL}")
+
+    asyncio.create_task(_warm_library_cache())
+
     log_console("Backend started successfully", "success")
 
     print(f"\n{Fore.CYAN}API available at: http://localhost:5170{Style.RESET_ALL}")
@@ -118,7 +128,7 @@ async def lifespan(app_instance: FastAPI):
 app = FastAPI(
     title="Audio Splitter Pro API",
     description="API for vocal separation, audio studio, and media downloading",
-    version="0.0.20",
+    version="0.0.21",
     lifespan=lifespan,
 )
 

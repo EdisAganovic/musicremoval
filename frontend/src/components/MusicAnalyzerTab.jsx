@@ -56,6 +56,28 @@ const PROFANITY_PRESET_PROMPT = `Analyze the spoken audio to detect all swear wo
 const DEFAULT_SHARIA_KEYWORDS = "Jesus, Christ, Lord, swear, bet, casino, wine, alcohol, beer";
 
 const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFileCleared, onSendToStudio }) => {
+  const [agyVersion, setAgyVersion] = useState(null);
+  const [agyModels, setAgyModels] = useState([]);
+  const [agyModel, setAgyModel] = useState(() => localStorage.getItem('agyModel') || '');
+  useEffect(() => {
+    let cancelled = false;
+    axios.get(`${BACKEND_URL}/api/music-analyzer/available`)
+      .then((res) => { if (!cancelled) setAgyVersion(res.data?.version || null); })
+      .catch(() => {});
+    axios.get(`${BACKEND_URL}/api/music-analyzer/models`)
+      .then((res) => {
+        if (cancelled) return;
+        const models = res.data?.models || [];
+        setAgyModels(models);
+        // A saved model that is no longer offered falls back to the CLI default.
+        if (models.length && !models.some((m) => m.id === localStorage.getItem('agyModel'))) {
+          localStorage.removeItem('agyModel');
+          setAgyModel('');
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
   const activeLibraryFile = libraryFile || initialFilePath;
   const [file, setFile] = useState(null);
   const [libraryFilePath, setLibraryFilePath] = useState(null);
@@ -223,6 +245,9 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
       }
       formData.append("chunk_duration", chunkDuration);
       formData.append("analysis_mode", analysisMode);
+      if (agyModel) {
+        formData.append("model", agyModel);
+      }
       if (customPrompt && customPrompt.trim()) {
         formData.append("custom_prompt", customPrompt.trim());
       }
@@ -357,36 +382,52 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
       {/* Header Banner */}
-      <div className="bg-gradient-to-r from-emerald-950/40 via-dark-900 to-purple-950/40 p-6 rounded-2xl border border-emerald-500/20 shadow-xl">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center space-x-4">
-            <div className="p-3.5 bg-gradient-to-br from-emerald-600 to-teal-600 rounded-xl shadow-lg shadow-emerald-500/20">
-              <Scale className="w-7 h-7 text-white" />
+      <div className="bg-gradient-to-r from-emerald-950/40 via-dark-900 to-dark-900 p-5 rounded-2xl border border-emerald-500/20 shadow-xl">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="p-3 bg-gradient-to-br from-emerald-600 to-teal-600 rounded-xl shadow-lg shadow-emerald-500/20 shrink-0">
+              <Scale className="w-6 h-6 text-white" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-xl font-bold text-white tracking-wide">Antigravity AI Audio & Speech Analyzer</h2>
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                  Multimodal Sharia & Speech Auditing
-                </span>
-              </div>
-              <p className="text-xs text-gray-400 mt-0.5">
-                AI speech analysis for Sharia rulings, target keyword watchlists, or background music with SRT subtitle export and auto-censoring.
+            <div className="min-w-0">
+              <h2 className="text-xl font-bold text-white tracking-wide">Audio &amp; Speech Analyzer</h2>
+              <p className="text-xs text-gray-400 mt-1 max-w-xl">
+                Finds flagged speech or background music in a file, then exports SRT cues and an auto-censored copy.
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 bg-dark-950/80 px-4 py-2.5 rounded-xl border border-white/5">
-            <Zap className="w-4 h-4 text-emerald-400" />
-            <div className="flex flex-col">
-              <span className="text-[11px] font-bold text-gray-200">Parallel Chunks</span>
-              <span className="text-[10px] text-gray-400">Multi-Threaded Speedup</span>
+          {/* Engine: which AI runs the analysis */}
+          <div className="shrink-0 rounded-xl border border-white/10 bg-dark-950/70 p-3 w-full lg:w-72">
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <span className="text-[10px] font-black uppercase tracking-widest text-gray-500">AI engine</span>
+              <span
+                className="flex items-center gap-1.5 text-[11px] font-semibold text-gray-300"
+                title="Antigravity CLI (agy) installed on this PC"
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${agyVersion ? "bg-emerald-400" : "bg-gray-500"}`} aria-hidden="true" />
+                Antigravity CLI{agyVersion ? ` v${agyVersion}` : ""}
+              </span>
             </div>
+            <label className="block">
+              <span className="sr-only">AI model</span>
+              <select
+                value={agyModel}
+                onChange={(e) => { setAgyModel(e.target.value); localStorage.setItem('agyModel', e.target.value); }}
+                className="w-full rounded-lg border border-white/10 bg-dark-900 px-2.5 py-2 text-xs font-medium text-white outline-none focus:border-emerald-500/60"
+                title="Model used by the Antigravity CLI for this analysis"
+              >
+                <option value="">Default model (CLI setting)</option>
+                {agyModels.map((m) => (
+                  <option key={m.id} value={m.id}>{m.label}</option>
+                ))}
+              </select>
+            </label>
           </div>
         </div>
       </div>
 
       {/* Analysis Mode Selector */}
+      <p className="-mb-3 px-1 text-[11px] font-black uppercase tracking-widest text-gray-500">1 &middot; What should it detect?</p>
       <div className="flex flex-wrap items-center justify-center gap-3 bg-dark-900/60 p-2.5 rounded-2xl border border-white/5 shadow-inner">
         {[
           { id: "sharia_compliance", label: "⚖️ Sharia Speech Compliance", desc: "Audits for cursing, blasphemy, slander, vice & forbidden speech" },
@@ -489,6 +530,8 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
         )}
       </div>
 
+      <p className="-mb-3 px-1 text-[11px] font-black uppercase tracking-widest text-gray-500">2 &middot; Choose a file</p>
+
       {/* Upload & Dropzone Area */}
       <div
         onDragOver={handleDragOver}
@@ -524,10 +567,12 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
         </div>
       </div>
 
+      <p className="-mb-3 px-1 text-[11px] font-black uppercase tracking-widest text-gray-500">3 &middot; Run</p>
       {/* Action Button & Configuration */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-dark-900/60 p-4 rounded-xl border border-white/5">
-        <div className="flex items-center space-x-3 text-xs text-gray-300">
-          <span className="font-semibold text-gray-400">Chunk Split Window:</span>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-gray-300">
+        <div className="flex items-center space-x-3">
+          <span className="font-semibold text-gray-400" title="Long files are cut into chunks of this length and analysed in parallel">Chunk length:</span>
           <div className="flex items-center gap-1.5 bg-dark-950 p-1 rounded-lg border border-white/5">
             {[900, 1800].map((s) => (
               <button
@@ -542,6 +587,7 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
               </button>
             ))}
           </div>
+        </div>
         </div>
 
         <button

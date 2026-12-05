@@ -7,6 +7,7 @@ function TrackWaveformComponent({
   duration,
   currentTimeRef,
   isPlaying,
+  pausedTime,
   peakData,
   selectedCut,
   setSelectedCut,
@@ -43,7 +44,7 @@ function TrackWaveformComponent({
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [currentTimeRef, duration, isPlaying]);
+  }, [currentTimeRef, duration, isPlaying, pausedTime]);
 
   // Render Canvas Waveform
   useEffect(() => {
@@ -321,6 +322,17 @@ function TrackWaveformComponent({
         const selFadeInSec = Math.min(selDur * 0.48, Math.max(0.01, (fadeInDurationMs ?? 100) / 1000));
         const selFadeOutWidthPct = (selFadeOutSec / selDur) * 100;
         const selFadeInWidthPct = (selFadeInSec / selDur) * 100;
+        const selWidthPct = (selDur / (duration || 30)) * 100;
+        const selEndPct = (selEnd / (duration || 30)) * 100;
+        // Narrow selections can't hold the toolbar/handles: dock the toolbar beside them instead.
+        const isNarrowSel = selWidthPct < 14;
+        const showFadeHandles = selWidthPct >= 3;
+        const dockLeft = isNarrowSel && selEndPct > 75;
+        const toolbarPos = !isNarrowSel
+          ? "top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2"
+          : dockLeft
+            ? "top-1/2 right-full mr-3.5 -translate-y-1/2"
+            : "top-1/2 left-full ml-3.5 -translate-y-1/2";
 
         return (
           <div
@@ -349,7 +361,7 @@ function TrackWaveformComponent({
             </div>
 
             {/* Left Fade-Out Handle (Elevated above track) */}
-            <div
+            {showFadeHandles && <div
               onMouseDown={(e) => handleSelectionFadeHandleMouseDown(e, 'fade_out')}
               style={{ left: `${selFadeOutWidthPct}%` }}
               className="absolute -top-3 -translate-x-1/2 w-5 h-5 bg-rose-500 hover:bg-rose-400 border-2 border-white rounded-full shadow-[0_0_12px_rgba(244,63,94,1)] cursor-ew-resize hover:scale-125 transition-transform z-50 flex items-center justify-center group/fadeout pointer-events-auto"
@@ -359,7 +371,7 @@ function TrackWaveformComponent({
               <span className="opacity-0 group-hover/fadeout:opacity-100 absolute -top-6 left-1/2 -translate-x-1/2 bg-black/95 text-rose-300 text-[10px] font-mono font-bold px-2 py-0.5 rounded shadow-xl whitespace-nowrap pointer-events-none border border-rose-500/50 z-50">
                 Fade Out: {fadeOutDurationMs}ms
               </span>
-            </div>
+            </div>}
 
             {/* Right Fade-In SVG Curve */}
             <div
@@ -380,7 +392,7 @@ function TrackWaveformComponent({
             </div>
 
             {/* Right Fade-In Handle (Elevated above track) */}
-            <div
+            {showFadeHandles && <div
               onMouseDown={(e) => handleSelectionFadeHandleMouseDown(e, 'fade_in')}
               style={{ right: `${selFadeInWidthPct}%` }}
               className="absolute -top-3 translate-x-1/2 w-5 h-5 bg-emerald-500 hover:bg-emerald-400 border-2 border-white rounded-full shadow-[0_0_12px_rgba(16,185,129,1)] cursor-ew-resize hover:scale-125 transition-transform z-50 flex items-center justify-center group/fadein pointer-events-auto"
@@ -390,7 +402,7 @@ function TrackWaveformComponent({
               <span className="opacity-0 group-hover/fadein:opacity-100 absolute -top-6 left-1/2 -translate-x-1/2 bg-black/95 text-emerald-300 text-[10px] font-mono font-bold px-2 py-0.5 rounded shadow-xl whitespace-nowrap pointer-events-none border border-emerald-500/50 z-50">
                 Fade In: {fadeInDurationMs}ms
               </span>
-            </div>
+            </div>}
 
             {/* Left Selection Trim Handle */}
             <div
@@ -401,19 +413,20 @@ function TrackWaveformComponent({
               <div className="w-1 h-8 bg-amber-400 rounded-full shadow-[0_0_8px_rgba(251,191,36,1)] group-hover/edge:scale-125 transition-transform" />
             </div>
 
-            {/* Centered Floating Action Toolbar */}
+            {/* Floating Action Toolbar (centered when wide, docked beside the selection when narrow) */}
             <div
               onMouseDown={(e) => e.stopPropagation()}
-              className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-[#080e22]/95 border border-amber-400/80 rounded-2xl px-3 py-1.5 flex flex-col items-center justify-center gap-1.5 shadow-2xl backdrop-blur-xl ring-2 ring-black/80 z-40 max-w-full w-fit pointer-events-auto select-none"
+              className={`absolute ${toolbarPos} bg-[#080e22]/95 border border-amber-400/80 rounded-xl px-2 py-1 flex items-center gap-2 shadow-2xl backdrop-blur-xl ring-1 ring-black/80 z-50 w-max pointer-events-auto select-none`}
+              title={`${roundTo(selStart, 2)}s ➔ ${roundTo(selEnd, 2)}s`}
             >
-              {/* 1st Line: Centered Seconds Badge */}
-              <div className="flex items-center gap-1 text-amber-300 font-black text-xs">
+              <div className="flex items-center gap-1 text-amber-300 font-black text-xs whitespace-nowrap">
                 <Scissors className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                 <span>{roundTo(selDur, 2)}s</span>
               </div>
 
-              {/* 2nd Line: Centered Action Icons */}
-              <div className="flex items-center gap-1.5">
+              <div className="w-px h-4 bg-amber-400/30" />
+
+              <div className="flex items-center gap-1">
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
@@ -458,10 +471,10 @@ function TrackWaveformComponent({
               <div className="w-1 h-8 bg-amber-400 rounded-full shadow-[0_0_8px_rgba(251,191,36,1)] group-hover/edge:scale-125 transition-transform" />
             </div>
 
-            {/* Bottom Region Boundaries Badge */}
-            <div className="absolute bottom-1 left-1/2 -translate-x-1/2 flex items-center justify-center text-[8px] font-mono text-amber-300 bg-black/90 px-2 py-0.5 rounded border border-amber-400/50 shadow-lg whitespace-nowrap pointer-events-none z-30">
+            {/* Bottom Region Boundaries Badge (wide selections only; narrow ones show it as a tooltip) */}
+            {!isNarrowSel && <div className="absolute bottom-1 left-1/2 -translate-x-1/2 flex items-center justify-center text-[8px] font-mono text-amber-300 bg-black/90 px-2 py-0.5 rounded border border-amber-400/50 shadow-lg whitespace-nowrap pointer-events-none z-30">
               <span>{roundTo(selStart, 2)}s ➔ {roundTo(selEnd, 2)}s</span>
-            </div>
+            </div>}
           </div>
         );
       })()}

@@ -1,5 +1,20 @@
 # Backend Changelog
 
+## [0.0.21] - 2026-12-05 🚀
+
+### [Added]
+- **Antigravity CLI info**: `GET /api/music-analyzer/available` now reports the installed `agy` version, and `GET /api/music-analyzer/models` lists the CLI's models (Claude and Neon models are filtered out). `POST /api/music-analyzer/analyze` accepts an optional `model`.
+- **yt-dlp version**: `GET /api/ytdlp-version`.
+- **Library storage**: `GET /api/library/storage` returns folder sizes with a 30s cache; the library cache is warmed at startup.
+
+### [Fixed]
+- `mix_audio_tracks()` keeps stereo instead of always downmixing to mono.
+- Audio track selection uses the container's default track instead of a hardcoded language list.
+- FFmpeg lookup uses the bundled binaries only (Windows build with libfdk_aac) and ffprobe is referenced directly.
+- The dev backend no longer hangs on `--reload`: `run_app.bat` starts uvicorn with `--timeout-graceful-shutdown 3`.
+
+---
+
 ## [0.0.20] - 2026-09-13 🚀
 
 ### [Fixed]

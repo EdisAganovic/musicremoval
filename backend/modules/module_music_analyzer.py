@@ -77,6 +77,82 @@ def find_agy_executable() -> str | None:
     return None
 
 
+_agy_version_cache: dict[str, str | None] = {}
+
+
+def get_agy_version(agy_path: str | None = None) -> str | None:
+    """Return the Antigravity CLI version (`agy --version`), cached per executable path."""
+    agy_path = agy_path or find_agy_executable()
+    if not agy_path:
+        return None
+    if agy_path in _agy_version_cache:
+        return _agy_version_cache[agy_path]
+    version = None
+    try:
+        import subprocess
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        result = subprocess.run(
+            [agy_path, "--version"], capture_output=True, text=True,
+            timeout=20, creationflags=flags,
+        )
+        if result.returncode == 0:
+            version = result.stdout.strip().splitlines()[0].strip() or None
+    except Exception:
+        version = None
+    if version:  # don't cache failures, so a later call can succeed
+        _agy_version_cache[agy_path] = version
+    return version
+
+
+_agy_models_cache: dict[str, Any] = {"at": 0.0, "models": []}
+_MODEL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")
+
+
+def is_valid_model_id(model: str | None) -> bool:
+    """Model ids are passed to the CLI as an argument; only allow plain id characters."""
+    return bool(model) and bool(_MODEL_ID_RE.match(model))
+
+
+# Models that are not offered in the UI: Anthropic (Claude) models and the high-usage "Neon" tier.
+_HIDDEN_MODEL_MARKERS = ("claude", "neon")
+
+
+def _is_hidden_model(model_id: str) -> bool:
+    lowered = model_id.lower()
+    return any(marker in lowered for marker in _HIDDEN_MODEL_MARKERS)
+
+
+def list_agy_models(agy_path: str | None = None) -> list[dict[str, str]]:
+    """Return the models the Antigravity CLI offers (`agy models`), cached for 10 minutes."""
+    import time as _time
+    now = _time.time()
+    if _agy_models_cache["models"] and now - _agy_models_cache["at"] < 600:
+        return _agy_models_cache["models"]
+    agy_path = agy_path or find_agy_executable()
+    if not agy_path:
+        return []
+    models: list[dict[str, str]] = []
+    try:
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        result = subprocess.run(
+            [agy_path, "models"], capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=40, creationflags=flags,
+        )
+        if result.returncode == 0:
+            for line in result.stdout.splitlines():
+                parts = line.split("\t", 1)
+                if len(parts) == 2 and is_valid_model_id(parts[0].strip()):
+                    model_id = parts[0].strip()
+                    if _is_hidden_model(model_id):
+                        continue
+                    models.append({"id": model_id, "label": parts[1].strip()})
+    except Exception:
+        models = []
+    if models:
+        _agy_models_cache.update({"at": now, "models": models})
+    return models
+
+
 def format_seconds_to_srt_time(seconds: float) -> str:
     """Convert float seconds to SRT timestamp format: HH:MM:SS,mmm"""
     if seconds < 0:
@@ -275,7 +351,8 @@ def analyze_chunk_with_agy(
     start_offset: float = 0.0,
     analysis_mode: str = "music",
     custom_prompt: str | None = None,
-    keywords: str | None = None
+    keywords: str | None = None,
+    model: str | None = None
 ) -> list[dict[str, Any]]:
     """
     Sends an audio chunk to Antigravity CLI and parses the resulting timestamps.
@@ -288,12 +365,10 @@ def analyze_chunk_with_agy(
         keywords=keywords
     )
 
-    cmd = [
-        agy_exe,
-        "--dangerously-skip-permissions",
-        "-p",
-        prompt
-    ]
+    cmd = [agy_exe, "--dangerously-skip-permissions"]
+    if is_valid_model_id(model):
+        cmd += ["--model", model]
+    cmd += ["-p", prompt]
 
     try:
         proc = subprocess.run(
@@ -517,7 +592,8 @@ def process_music_analysis(
     analysis_mode: str = "music",
     custom_prompt: str | None = None,
     keywords: str | None = None,
-    progress_callback: Callable[[int, str], None] | None = None
+    progress_callback: Callable[[int, str], None] | None = None,
+    model: str | None = None
 ) -> dict[str, Any]:
     """
     Full audio/speech analysis pipeline with parallel multi-chunk processing:
@@ -566,7 +642,8 @@ def process_music_analysis(
                 start_offset=chunks[0]["start_offset"],
                 analysis_mode=analysis_mode,
                 custom_prompt=custom_prompt,
-                keywords=keywords
+                keywords=keywords,
+                model=model
             )
             all_events.extend(chunk_events)
         else:
@@ -582,7 +659,8 @@ def process_music_analysis(
                         c["start_offset"],
                         analysis_mode,
                         custom_prompt,
-                        keywords
+                        keywords,
+                        model
                     ): c for c in chunks
                 }
 

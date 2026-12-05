@@ -296,12 +296,12 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, isA
         sizeAbortRef.current = new AbortController();
 
         try {
-            const response = await axios.get(`${BACKEND_URL}/api/system-info`, {
+            const response = await axios.get(`${BACKEND_URL}/api/library/storage`, {
                 signal: sizeAbortRef.current.signal
             });
             setFolderSizes({
-                download: response.data?.storage?.download_size ?? '0 MB',
-                nomusic: response.data?.storage?.output_size ?? '0 MB'
+                download: response.data?.download_size ?? '0 MB',
+                nomusic: response.data?.output_size ?? '0 MB'
             });
         } catch (err) {
             // Silently ignore abort errors (expected when switching tabs)
@@ -352,8 +352,8 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, isA
     };
 
     const handleRefresh = async () => {
-        await fetchLibrary();
-        await fetchFolderSizes();
+        // The list and the folder sizes are independent: load them together
+        await Promise.all([fetchLibrary(), fetchFolderSizes()]);
     };
 
     const executeDelete = async (taskId, filePath) => {

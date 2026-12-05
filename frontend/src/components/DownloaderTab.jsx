@@ -48,6 +48,7 @@
  *   - lucide-react: Icons
  */
 import { useState, useEffect, useRef, memo } from 'react';
+import { cleanYouTubeUrl } from '../utils/cleanYouTubeUrl';
 import axios from 'axios';
 import { BACKEND_URL } from '../config';
 import { useAudioPlayer } from '../contexts/AudioPlayerContext';
@@ -66,6 +67,10 @@ import { VideoPreviewCard } from './downloader/VideoPreviewCard.jsx';
 const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress, onSeparate }) => {
     const { connected: wsConnected, tasks: wsTasks, queue: wsQueue, queueProcessing: wsQueueProcessing } = useLiveEvents();
     const [url, setUrl] = useState('');
+    // Auto-clean pasted YouTube links (removes playlist and other extra parameters)
+    const [cleanLink, setCleanLink] = useState(() => localStorage.getItem('cleanLinkAuto') !== 'false');
+    const [cleanNote, setCleanNote] = useState(null);
+    const [ytdlpVersion, setYtdlpVersion] = useState(null);
     const [taskId, setTaskId] = useState(null);
     const [status, setStatus] = useState(null);
     const [progress, setProgress] = useState(0);
@@ -498,6 +503,67 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
         }
     };
 
+    useEffect(() => {
+        let cancelled = false;
+        axios.get(`${BACKEND_URL}/api/ytdlp-version`)
+            .then((res) => { if (!cancelled) setYtdlpVersion(res.data); })
+            .catch(() => {});
+        return () => { cancelled = true; };
+    }, []);
+
+    const handleUrlChange = (raw) => {
+        if (!cleanLink) {
+            setUrl(raw);
+            setCleanNote(null);
+            return;
+        }
+        const result = cleanYouTubeUrl(raw);
+        setUrl(result.url);
+        setCleanNote(result.removed.length ? result.removed : null);
+    };
+
+    const toggleCleanLink = (enabled) => {
+        setCleanLink(enabled);
+        localStorage.setItem('cleanLinkAuto', String(enabled));
+        if (enabled && url) {
+            const result = cleanYouTubeUrl(url);
+            setUrl(result.url);
+            setCleanNote(result.removed.length ? result.removed : null);
+        } else {
+            setCleanNote(null);
+        }
+    };
+
+    const cleanLinkRow = (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pt-2 text-xs text-gray-400">
+            <label className="flex cursor-pointer items-center gap-2 text-gray-200">
+                <input
+                    type="checkbox"
+                    checked={cleanLink}
+                    onChange={(e) => toggleCleanLink(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-primary-400"
+                />
+                <span className="font-semibold">Clean link automatically</span>
+            </label>
+            <span>(removes playlist and other extra parameters)</span>
+            {cleanNote && (
+                <span className="text-emerald-400" role="status">
+                    ✓ Removed: {cleanNote.join(', ')}
+                </span>
+            )}
+            {ytdlpVersion?.version && (
+                <span
+                    className="ml-auto font-mono text-[11px] text-gray-500"
+                    title={ytdlpVersion.restart_needed
+                        ? `Updated to ${ytdlpVersion.version}; restart the app to use it (running ${ytdlpVersion.loaded_version})`
+                        : 'Installed yt-dlp version (updates automatically)'}
+                >
+                    yt-dlp {ytdlpVersion.version}{ytdlpVersion.restart_needed ? ' ↻' : ''}
+                </span>
+            )}
+        </div>
+    );
+
     const handleAnalyze = async () => {
         if (!url) return;
         setIsAnalyzing(true);
@@ -736,9 +802,10 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
                 <section className="rounded-2xl border border-white/10 bg-dark-900/60 p-3 shadow-xl">
                     <div className="flex gap-2 rounded-xl bg-dark-800 p-1">
                         <div className="flex items-center pl-3 text-gray-400"><Link className="h-4 w-4" /></div>
-                        <input value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && url && !isAnalyzing && handleAnalyze()} placeholder="Paste a YouTube or supported video link" className="min-w-0 flex-1 bg-transparent px-2 py-2 text-sm text-white outline-none placeholder:text-gray-600" />
+                        <input value={url} onChange={(e) => handleUrlChange(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && url && !isAnalyzing && handleAnalyze()} placeholder="Paste a YouTube or supported video link" className="min-w-0 flex-1 bg-transparent px-2 py-2 text-sm text-white outline-none placeholder:text-gray-600" />
                         <button onClick={handleAnalyze} disabled={!url || isAnalyzing} className="flex items-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-xs font-black text-white disabled:opacity-40">{isAnalyzing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}{isAnalyzing ? 'Analyzing' : 'Analyze'}</button>
                     </div>
+                {cleanLinkRow}
                 </section>
 
                 {error && <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200"><AlertCircle className="mr-2 inline h-4 w-4" />{error}</div>}
@@ -777,7 +844,7 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
                         <input
                             type="text"
                             value={url}
-                            onChange={(e) => setUrl(e.target.value)}
+                            onChange={(e) => handleUrlChange(e.target.value)}
                             onKeyDown={(e) => { if (e.key === 'Enter' && url && !isAnalyzing) handleAnalyze(); }}
                             placeholder="Paste URL here... (YouTube, Facebook, Instagram, TikTok, etc.)"
                             className="w-full bg-transparent text-white py-5 pr-4 border-none focus:ring-0 placeholder-gray-600 text-lg font-medium"
@@ -806,6 +873,7 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
                             )}
                         </button>
                     </div>
+                    {cleanLinkRow}
                 </div>
 
                 {/* Video Preview Info */}

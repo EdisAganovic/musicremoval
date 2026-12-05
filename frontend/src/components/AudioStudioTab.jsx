@@ -129,8 +129,10 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
   }, [isActive]);
 
   const decodedDurationRef = useRef(30);
+  // Must match the duration the ruler/waveforms are drawn with (decoded audio length).
+  // A stored project.duration (often a stale default like 30s) would make clicks map to the wrong time.
   const getProjectDuration = useCallback(() => {
-    return activeProject?.duration || decodedDurationRef.current;
+    return decodedDurationRef.current || activeProject?.duration || 30;
   }, [activeProject]);
 
   // -------------------------------------------------------------
@@ -827,6 +829,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
                       duration={duration}
                       currentTimeRef={currentTimeRef}
                       isPlaying={isPlaying}
+                      pausedTime={isPlaying ? 0 : currentTime}
                       peakData={trackPeakData.current[track.id]}
                       selectedCut={selectedCut}
                       setSelectedCut={setSelectedCut}

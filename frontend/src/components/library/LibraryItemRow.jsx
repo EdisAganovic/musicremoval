@@ -240,6 +240,7 @@ export const LibraryItemRow = ({
               <AudioLines className="w-4 h-4" />
             </button>
           )}
+          {onAnalyze && (
           <button
             type="button"
             className="p-1.5 bg-primary-400/10 hover:bg-primary-400/25 text-primary-400 rounded-lg transition-all border border-primary-400/20 hover:border-primary-400/40 cursor-pointer"
@@ -257,6 +258,7 @@ export const LibraryItemRow = ({
           >
             <Sparkles className="w-4 h-4" />
           </button>
+          )}
           <button
             type="button"
             className="p-1.5 bg-dark-700 hover:bg-dark-600 text-gray-400 hover:text-white rounded transition-all cursor-pointer"

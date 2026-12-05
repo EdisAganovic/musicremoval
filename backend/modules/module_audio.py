@@ -267,11 +267,20 @@ def mix_audio_tracks(track1_path, track2_path, output_mixed_path, volume1=0.5, v
                 audio1 = signal.resample(audio1, num)
                 sr1 = sr2
 
-        # Handle stereo vs mono: convert to mono if needed
-        if audio1.ndim > 1:
-            audio1 = audio1.mean(axis=1)
-        if audio2.ndim > 1:
-            audio2 = audio2.mean(axis=1)
+        # Preserve stereo when possible; reconcile mismatched channel layouts
+        ch1 = audio1.shape[1] if audio1.ndim > 1 else 1
+        ch2 = audio2.shape[1] if audio2.ndim > 1 else 1
+        if ch1 != ch2:
+            if min(ch1, ch2) == 1:
+                # Upmix the mono track to match the multi-channel one
+                if ch1 == 1:
+                    audio1 = np.tile(audio1.reshape(-1, 1), (1, ch2))
+                else:
+                    audio2 = np.tile(audio2.reshape(-1, 1), (1, ch1))
+            else:
+                # Incompatible multi-channel layouts: fall back to mono
+                audio1 = audio1.mean(axis=1)
+                audio2 = audio2.mean(axis=1)
 
         # Adjust volumes
         audio1 = audio1 * volume1
@@ -282,9 +291,9 @@ def mix_audio_tracks(track1_path, track2_path, output_mixed_path, volume1=0.5, v
         
         # Pad both arrays to the same length if needed
         if len(audio1) < max_len:
-            audio1 = np.pad(audio1, (0, max_len - len(audio1)), 'constant')
+            audio1 = np.pad(audio1, [(0, max_len - len(audio1))] + [(0, 0)] * (audio1.ndim - 1), 'constant')
         if len(audio2) < max_len:
-            audio2 = np.pad(audio2, (0, max_len - len(audio2)), 'constant')
+            audio2 = np.pad(audio2, [(0, max_len - len(audio2))] + [(0, 0)] * (audio2.ndim - 1), 'constant')
 
         # Mix the audio by adding the two signals
         mixed_audio = audio1 + audio2

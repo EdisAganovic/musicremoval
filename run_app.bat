@@ -85,7 +85,7 @@ echo [2/4] Launching Backend...
 set PYTHONIOENCODING=utf-8
 set PYTHONUTF8=1
 REM Using 'uv run --no-sync python -m uvicorn' ensures fast startup without file locking or broken exe shims.
-start "AudioSplitter-Backend" cmd /k "set PYTHONIOENCODING=utf-8&& set PYTHONUTF8=1&& uv run --no-sync python -m uvicorn backend.backend:app --host 0.0.0.0 --port 5170 --reload --reload-dir backend --log-level warning"
+start "AudioSplitter-Backend" cmd /k "set PYTHONIOENCODING=utf-8&& set PYTHONUTF8=1&& uv run --no-sync python -m uvicorn backend.backend:app --host 0.0.0.0 --port 5170 --reload --reload-dir backend --timeout-graceful-shutdown 3 --log-level warning"
 
 :: 3. Launch Frontend
 echo [3/4] Launching Frontend...

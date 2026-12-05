@@ -62,7 +62,7 @@ def get_audio_tracks(input_file):
         print(f"{Fore.RED}FFmpeg not found. Cannot retrieve audio tracks.{Style.RESET_ALL}")
         return []
 
-    ffprobe_exe = FFMPEG_EXE.replace('ffmpeg', 'ffprobe')
+    ffprobe_exe = FFPROBE_EXE
     command = [
         ffprobe_exe,
         "-v", "quiet",
@@ -78,7 +78,8 @@ def get_audio_tracks(input_file):
         audio_tracks = []
         for stream in streams:
             lang = stream.get('tags', {}).get('language', 'unknown')
-            audio_tracks.append({'index': stream['index'], 'language': lang})
+            is_default = bool(stream.get('disposition', {}).get('default', 0))
+            audio_tracks.append({'index': stream['index'], 'language': lang, 'default': is_default})
         return audio_tracks
     except (subprocess.CalledProcessError, FileNotFoundError) as e:
         print(f"{Fore.RED}Error getting audio tracks: {e}{Style.RESET_ALL}")
@@ -90,7 +91,7 @@ def get_video_codec(file_path):
     if not FFMPEG_EXE:
         return "unknown"
 
-    ffprobe_exe = FFMPEG_EXE.replace('ffmpeg', 'ffprobe')
+    ffprobe_exe = FFPROBE_EXE
     command = [
         ffprobe_exe,
         "-v", "quiet",
@@ -107,8 +108,17 @@ def get_video_codec(file_path):
         return "unknown"
 
 
-FFMPEG_EXE = os.path.abspath(os.path.join(os.path.dirname(__file__), 'ffmpeg.exe'))
-FFPROBE_EXE = os.path.abspath(os.path.join(os.path.dirname(__file__), 'ffprobe.exe'))
+_BIN_EXT = '.exe' if sys.platform == 'win32' else ''
+_MODULE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def _resolve_binary(name):
+    """Bundled binary only (Windows build with libfdk_aac); download_ffmpeg() fetches it if missing."""
+    return os.path.join(_MODULE_DIR, name + _BIN_EXT)
+
+
+FFMPEG_EXE = _resolve_binary('ffmpeg')
+FFPROBE_EXE = _resolve_binary('ffprobe')
 
 def download_ffmpeg():
     """

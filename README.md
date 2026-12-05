@@ -1,10 +1,10 @@
 # Audio Splitter Pro
 
-**Version:** 0.0.20 | **Last Updated:** 2026-09-13
+**Version:** 0.0.21 | **Last Updated:** 2026-12-05
 
 A professional AI-powered vocal separation and audio workstation tool with a modern web interface. Remove vocals or background music from any video/audio file using state-of-the-art AI engines (Demucs, Spleeter, Roformer & TIGER-DnR), then refine the result in a built-in multi-track Audio Studio.
 
-![Version](https://img.shields.io/badge/version-0.0.20-emerald)
+![Version](https://img.shields.io/badge/version-0.0.21-emerald)
 ![Python](https://img.shields.io/badge/python-3.11+-blue.svg)
 ![FastAPI](https://img.shields.io/badge/fastapi-0.129+-green.svg)
 ![React](https://img.shields.io/badge/react-18.0+-61dafb.svg)
@@ -687,6 +687,15 @@ _Times include both Spleeter + Demucs processing with alignment_
 ## 📝 Changelog
 
 See [docs/backend_changelog.md](docs/backend_changelog.md) and [docs/frontend_changelog.md](docs/frontend_changelog.md) for detailed version history.
+
+### v0.0.21 (2026-12-05)
+- ✅ **Audio Studio**: Track selection no longer overlaps; timeline clicks now land on the right time and the playhead follows while paused
+- ✅ **Audio Studio**: Double-click a track name to rename it; redesigned track options with model info, level/pan readouts and a delete confirmation
+- ✅ **Help built in**: ⓘ explanations for Scan bleed, Normalize peak, -14 LUFS, Remux video and Export mix; per-model info box in Separation
+- ✅ **Downloader**: "Clean link automatically" option and the installed yt-dlp version
+- ✅ **Music Analyzer**: Hidden when the Antigravity CLI is not installed; shows the CLI version and lets you pick the AI model (Claude and Neon models are not offered)
+- ✅ **Library**: Faster opening (lighter folder-size endpoint, parallel loading, startup cache warm-up)
+- ✅ Fixes: stereo is preserved when mixing tracks, default audio track follows the container, dev backend no longer hangs on reload
 
 ### v0.0.20 (2026-09-13)
 - ✅ **Dual-GPU & Multi-GPU Acceleration**: Auto-discovers multiple CUDA GPUs (RTX 5070 Ti 16GB + RTX 3080 10GB), dynamically assigning Demucs segments, running concurrent Demucs + Spleeter passes, and parallelizing multi-chunk NVENC video encodes across hardware engines

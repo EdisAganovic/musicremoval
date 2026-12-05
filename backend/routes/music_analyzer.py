@@ -44,7 +44,8 @@ def run_music_analysis_task(
     chunk_duration: int,
     analysis_mode: str = "music",
     custom_prompt: str | None = None,
-    keywords: str | None = None
+    keywords: str | None = None,
+    model: str | None = None
 ):
     """Background worker for Audio & Speech Analyzer."""
     try:
@@ -65,7 +66,8 @@ def run_music_analysis_task(
             analysis_mode=analysis_mode,
             custom_prompt=custom_prompt,
             keywords=keywords,
-            progress_callback=update_progress
+            progress_callback=update_progress,
+            model=model
         )
 
         tasks[task_id]["status"] = "completed"
@@ -99,6 +101,26 @@ def run_music_analysis_task(
         )
 
 
+@router.get("/available")
+async def music_analyzer_available():
+    """Whether the Antigravity CLI (agy) is installed, plus its version."""
+    import asyncio
+    from modules.module_music_analyzer import find_agy_executable, get_agy_version
+    agy_path = find_agy_executable()
+    if not agy_path:
+        return {"available": False, "version": None}
+    version = await asyncio.to_thread(get_agy_version, agy_path)
+    return {"available": True, "version": version}
+
+
+@router.get("/models")
+async def music_analyzer_models():
+    """Models available in the Antigravity CLI (`agy models`)."""
+    import asyncio
+    from modules.module_music_analyzer import list_agy_models
+    return {"models": await asyncio.to_thread(list_agy_models)}
+
+
 @router.post("/analyze")
 async def start_music_analysis(
     background_tasks: BackgroundTasks,
@@ -107,6 +129,7 @@ async def start_music_analysis(
     analysis_mode: str = Form("music"),
     custom_prompt: str | None = Form(None),
     keywords: str | None = Form(None),
+    model: str | None = Form(None),
     file: UploadFile | None = File(None)  # noqa: B008
 ):
     """Start analyzing an audio/video file for music detection or speech compliance."""
@@ -126,9 +149,16 @@ async def start_music_analysis(
     else:
         raise HTTPException(status_code=400, detail="Must provide either file upload or file_path")
 
+    model = (model or "").strip() or None
+    if model:
+        from modules.module_music_analyzer import _is_hidden_model, is_valid_model_id
+        if not is_valid_model_id(model) or _is_hidden_model(model):
+            raise HTTPException(status_code=400, detail="Invalid or unavailable model id")
+
     task_id = str(uuid.uuid4())
     tasks[task_id] = {
         "task_id": task_id,
+        "model": model,
         "status": "pending",
         "progress": 0,
         "current_step": "Queued for analysis...",
@@ -145,7 +175,8 @@ async def start_music_analysis(
         chunk_duration=chunk_duration,
         analysis_mode=analysis_mode,
         custom_prompt=custom_prompt,
-        keywords=keywords
+        keywords=keywords,
+        model=model
     )
 
     return {

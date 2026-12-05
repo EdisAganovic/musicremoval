@@ -69,3 +69,41 @@ export const ROFORMER_MODELS = [
     badge: "Clean Bleed"
   }
 ];
+
+// Short plain-language help for each separation model (shown under the model buttons).
+export const MODEL_INFO = {
+  both: {
+    title: "Spleeter + Demucs",
+    hardware: "CPU + GPU",
+    summary:
+      "Runs both models and blends their vocals for a very clean result. Spleeter works on the CPU and Demucs on the GPU, so they run side by side.",
+    note: "Even combined, some sound effects can still be lost.",
+  },
+  roformer: {
+    title: "Roformer BGM",
+    hardware: "GPU",
+    summary:
+      "Usually used for music. It separates vocals from background music using specialised checkpoints. Choose a checkpoint below for songs, movies or cartoons.",
+  },
+  tiger: {
+    title: "TIGER-DnR",
+    hardware: "GPU",
+    summary:
+      "The most advanced option. It splits a mix into dialogue, sound effects and music, so you can keep speech and effects and drop the score.",
+    note: "Two quality modes: 50% Fast, or 75% Ultra HQ (slower, smoother).",
+  },
+  demucs: {
+    title: "Demucs",
+    hardware: "GPU",
+    summary:
+      "Deep-learning separation that runs on the GPU. Very good quality, especially for vocals. With more than one GPU the work is split in parallel.",
+    note: "Some sound effects can be lost.",
+  },
+  spleeter: {
+    title: "Spleeter",
+    hardware: "CPU",
+    summary:
+      "A lightweight vocals / accompaniment split that runs on the CPU, so it works without a GPU. Very good quality for speech and singing.",
+    note: "Some sound effects can be lost.",
+  },
+};

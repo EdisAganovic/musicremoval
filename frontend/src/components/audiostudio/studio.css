@@ -141,7 +141,7 @@
 .studio-mini-actions button:last-child { margin-left: auto; }
 .studio-track-options { width: min(380px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; background: #141a20; color: #d9e0e8; border: 1px solid #45515c; border-radius: 9px; padding: 14px; }
 .studio-track-options::backdrop { background: #0008; }
-.studio-track-options header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+
 .studio-track-options header strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
 .studio-track-options .studio-track-controls { width: 100%; position: static; min-height: 160px; border: 0; padding: 0; }
 .studio-track-options footer { margin-top: 14px; }
@@ -213,7 +213,7 @@
 .studio-channel-bar i { background: #68c7ab; }
 .studio-status { background: #0a1117; color: #788b9e; font-size: 9px; padding-top: 6px; padding-bottom: 6px; }
 .studio-track-options { background: #111a23; border-color: #3f4f5e; box-shadow: 0 20px 80px #0008; }
-.studio-track-options header { border-bottom: 1px solid #2d3a46; padding-bottom: 12px; }
+
 @media (max-width: 1150px) {
   .studio-transport { grid-template-columns: 1fr auto; grid-template-areas: "play meters" "tools tools"; }
   .studio-transport > div:first-child { grid-area: play; }

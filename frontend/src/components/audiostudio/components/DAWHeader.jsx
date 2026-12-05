@@ -1,3 +1,4 @@
+import { InfoHint } from "./InfoHint";
 import React, { useState, useRef, useEffect } from "react";
 import {
   FolderOpen,
@@ -244,6 +245,7 @@ export function DAWHeader({
             <Download className="w-3.5 h-3.5" />
             <span>{isRendering ? renderProgress || "Rendering..." : "Export Mix"}</span>
           </button>
+          <InfoHint topic="exportMix" />
 
           {/* Remux Video */}
           {activeProject.video_file && (
@@ -257,6 +259,7 @@ export function DAWHeader({
               <span>Remux Video</span>
             </button>
           )}
+          {activeProject.video_file && <InfoHint topic="remux" />}
         </div>
       )}
     </header>

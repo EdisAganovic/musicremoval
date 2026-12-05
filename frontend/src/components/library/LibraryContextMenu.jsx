@@ -119,6 +119,7 @@ export const LibraryContextMenu = ({
           Separate Vocals
         </button>
       )}
+      {onAnalyze && (
       <button
         type="button"
         onClick={() => {
@@ -138,6 +139,7 @@ export const LibraryContextMenu = ({
         <Sparkles className="w-4 h-4 text-primary-400" />
         Analyze Speech & Music
       </button>
+      )}
       <button
         type="button"
         onClick={() => {

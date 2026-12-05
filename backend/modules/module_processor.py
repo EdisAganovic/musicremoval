@@ -204,22 +204,11 @@ def process_file(input_file, keep_temp=False, duration=None, progress_callback=N
             return False, timings, None
 
         if not is_audio_only:
-            # Language priorities for automatic selection
-            priority_languages = ["hr", "hrv", "sr","jpn"]
-            selected_track = None
-
-            # Try to find a track matching priority languages
-            for lang in priority_languages:
-                for track in audio_tracks:
-                    if track['language'].lower() == lang:
-                        selected_track = track
-                        break
-                if selected_track:
-                    break
-            
-            # Default to first track if no match found
-            if not selected_track:
-                selected_track = audio_tracks[0]
+            # Use the container's default audio track, otherwise the first one
+            selected_track = next(
+                (t for t in audio_tracks if t.get('default')),
+                audio_tracks[0]
+            )
             
             selected_track_index = selected_track['index']
             print(f"{Fore.GREEN}Selected audio track: Language: {selected_track['language']}, Stream Index: {selected_track['index']}{Style.RESET_ALL}\n")

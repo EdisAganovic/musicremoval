@@ -1,5 +1,20 @@
 # Frontend Changelog
 
+## [0.0.21] - 2026-12-05 🚀
+
+### [Added]
+- **Audio Studio**: Double-click rename on compact track titles; new track options panel (model info, level/pan readouts with reset, tools, confirmed delete); ⓘ help for advanced terms.
+- **Separation**: Model info box describing each model and the hardware it runs on.
+- **Downloader**: "Clean link automatically" (removes playlist and extra parameters) and the yt-dlp version.
+- **Music Analyzer**: AI engine card with CLI version and model picker; clearer 3-step layout. The tab and its Library actions are hidden when Antigravity is not installed.
+
+### [Fixed]
+- Timeline selection overlay no longer overlaps on short selections.
+- Timeline clicks used a stale project duration, so they landed at the wrong time; the playhead now also moves while paused.
+- Library opens faster (parallel loading and a lighter storage call).
+
+---
+
 ## [0.0.20] - 2026-09-13 🚀
 
 ### [Added]

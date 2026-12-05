@@ -67,6 +67,9 @@ const getTabFromHash = () => {
   return VALID_TABS.includes(raw) ? raw : 'separation';
 };
 
+// Music Analyzer needs the Antigravity CLI; without it the tab is not offered at all.
+const isTabAvailable = (tab, analyzerAvailable) => tab !== 'analyzer' || analyzerAvailable === true;
+
 function AppContent() {
   const { connected: wsConnected, consoleLogs: wsConsoleLogs, tasks: wsTasks } = useLiveEvents();
   const [activeTab, setActiveTab] = useState(getTabFromHash);
@@ -78,6 +81,21 @@ function AppContent() {
     }
   });
   const [hasOpenedStudio, setHasOpenedStudio] = useState(false);
+  // null = still checking, true/false = Antigravity CLI detected or not
+  const [analyzerAvailable, setAnalyzerAvailable] = useState(null);
+  const visibleTabs = VALID_TABS.filter((tab) => isTabAvailable(tab, analyzerAvailable));
+
+  useEffect(() => {
+    let cancelled = false;
+    axios.get(`${BACKEND_URL}/api/music-analyzer/available`)
+      .then((res) => { if (!cancelled) setAnalyzerAvailable(!!res.data?.available); })
+      .catch(() => { if (!cancelled) setAnalyzerAvailable(false); });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'analyzer' && analyzerAvailable === false) setActiveTab('separation');
+  }, [activeTab, analyzerAvailable]);
 
   useEffect(() => {
     if (activeTab === 'studio') setHasOpenedStudio(true);
@@ -403,7 +421,7 @@ function AppContent() {
 
           {/* Workspace Nav Items */}
           <nav className="flex-1 overflow-y-auto p-2.5 space-y-1">
-            {VALID_TABS.map((tab) => {
+            {visibleTabs.map((tab) => {
               const meta = WORKSPACE_META[tab];
               const Icon = meta.icon;
               const isActive = activeTab === tab;
@@ -573,7 +591,7 @@ function AppContent() {
 
           {/* Mobile Tab Strip (< md) */}
           <div className="md:hidden shrink-0 border-b border-white/10 bg-dark-900/80 px-2 py-1.5 flex items-center gap-1 overflow-x-auto">
-            {VALID_TABS.map((tab) => {
+            {visibleTabs.map((tab) => {
               const meta = WORKSPACE_META[tab];
               const Icon = meta.icon;
               const isActive = activeTab === tab;
@@ -627,7 +645,8 @@ function AppContent() {
             </ErrorBoundary>
           </motion.div>
 
-          {/* Music Analyzer Tab */}
+          {/* Music Analyzer Tab (only when the Antigravity CLI is installed) */}
+          {analyzerAvailable === true && (
           <motion.div
             key="analyzer"
             initial={{ opacity: 0 }}
@@ -651,6 +670,7 @@ function AppContent() {
               />
             </ErrorBoundary>
           </motion.div>
+          )}
 
           {/* Audio Studio Tab */}
           <motion.div
@@ -716,10 +736,10 @@ function AppContent() {
                   setLibraryFileToSeparate(filePath);
                   setActiveTab('separation');
                 }}
-                onAnalyze={(filePath) => {
+                onAnalyze={analyzerAvailable ? (filePath) => {
                   setLibraryFileToAnalyze(filePath);
                   setActiveTab('analyzer');
-                }}
+                } : undefined}
                 onSendToStudio={(filePath) => {
                   if (filePath) {
                     setStudioFileToOpen(filePath);
@@ -1403,7 +1423,7 @@ ${Object.entries(systemInfo.packages)
           open={showPalette}
           onClose={() => setShowPalette(false)}
           actions={[
-            ...VALID_TABS.map((tab) => ({
+            ...visibleTabs.map((tab) => ({
               id: `tab-${tab}`,
               label: `Go to ${WORKSPACE_META[tab].label}`,
               group: 'Workspace',

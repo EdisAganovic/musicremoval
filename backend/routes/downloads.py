@@ -95,6 +95,28 @@ async def update_random_delay_setting(payload: dict):
     return {"status": "success", "enabled": state.random_delay_enabled}
 
 
+@router.get("/ytdlp-version")
+async def get_ytdlp_version():
+    """Report the installed yt-dlp version (and the one loaded in this process, if different)."""
+    from importlib import metadata
+    installed = None
+    loaded = None
+    try:
+        installed = metadata.version("yt-dlp")
+    except metadata.PackageNotFoundError:
+        pass
+    try:
+        import yt_dlp.version
+        loaded = yt_dlp.version.__version__
+    except Exception:
+        pass
+    return {
+        "version": installed or loaded,
+        "loaded_version": loaded,
+        "restart_needed": bool(installed and loaded and installed != loaded),
+    }
+
+
 @router.get("/status/{task_id}")
 async def get_status(task_id: str):
     """Get task status by ID."""

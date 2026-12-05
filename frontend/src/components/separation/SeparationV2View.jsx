@@ -1,3 +1,4 @@
+import { ModelInfoBox } from "./ModelInfoBox";
 import React from "react";
 import {
   UploadCloud,
@@ -277,6 +278,8 @@ export const SeparationV2View = ({
               </button>
             ))}
           </div>
+
+          <ModelInfoBox model={model} />
 
           <div className="mt-3">
             <div className="rounded-xl border border-white/5 bg-dark-800/50 p-3">

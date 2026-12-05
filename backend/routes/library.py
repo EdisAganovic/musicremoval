@@ -67,6 +67,51 @@ def _fast_scan_dir_files(folder_path: str, allowed_exts: set) -> list:
     return found_files
 
 
+_storage_cache = {"data": None, "timestamp": 0.0, "ttl": 30.0}
+
+
+def _dir_size(folder: str) -> int:
+    """Total size of all files under `folder`. Uses scandir so Windows returns sizes without an extra stat per file."""
+    total = 0
+    stack = [folder]
+    while stack:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as it:
+                for entry in it:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(entry.path)
+                        elif entry.is_file(follow_symlinks=False):
+                            total += entry.stat(follow_symlinks=False).st_size
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return total
+
+
+@router.get("/library/storage")
+async def get_library_storage(force: bool = False):
+    """Folder sizes shown in the Library header. Much lighter than /api/system-info and cached for 30s."""
+    import asyncio
+    import time
+    now = time.time()
+    if not force and _storage_cache["data"] and now - _storage_cache["timestamp"] < _storage_cache["ttl"]:
+        return _storage_cache["data"]
+
+    def format_mb(size_bytes: int) -> str:
+        return f"{size_bytes / (1024 ** 2):.1f} MB"
+
+    download_size, nomusic_size = await asyncio.gather(
+        asyncio.to_thread(_dir_size, DOWNLOAD_DIR),
+        asyncio.to_thread(_dir_size, NOMUSIC_DIR),
+    )
+    data = {"download_size": format_mb(download_size), "output_size": format_mb(nomusic_size)}
+    _storage_cache.update({"data": data, "timestamp": time.time()})
+    return data
+
+
 @router.get("/library")
 async def get_library(force: bool = False):
     """Returns a list of all completed tasks and scans for existing files."""
