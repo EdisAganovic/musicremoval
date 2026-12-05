@@ -33,23 +33,27 @@ if not exist ".venv\Scripts\python.exe" (
     )
 )
 
-set "NEEDS_INSTALL=0"
-if not exist ".venv\Scripts\uvicorn.exe" set "NEEDS_INSTALL=1"
-if not exist ".venv\Lib\site-packages\torch" set "NEEDS_INSTALL=1"
-if not exist ".venv\Lib\site-packages\torchvision" set "NEEDS_INSTALL=1"
-if not exist ".venv\Lib\site-packages\torchaudio" set "NEEDS_INSTALL=1"
+set "NEEDS_TORCH_CU128=0"
+dir /b ".venv\Lib\site-packages\torch-*+cu128.dist-info" >nul 2>nul
+if errorlevel 1 set "NEEDS_TORCH_CU128=1"
+if not exist ".venv\Lib\site-packages\torchvision" set "NEEDS_TORCH_CU128=1"
+if not exist ".venv\Lib\site-packages\torchaudio" set "NEEDS_TORCH_CU128=1"
 
-if "%NEEDS_INSTALL%"=="1" (
-    where nvidia-smi >nul 2>nul
-    if not errorlevel 1 (
-        echo [System] NVIDIA GPU detected. Installing CUDA 12.8 PyTorch [torch, torchvision, torchaudio] directly...
-        uv pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
-        if errorlevel 1 (
-            echo [ERROR] Failed to install CUDA PyTorch packages.
-            pause
-            exit /b 1
-        )
+if "%NEEDS_TORCH_CU128%"=="1" (
+    if exist ".venv\Lib\site-packages\torch" (
+        echo [System] Removing non-CUDA or incomplete PyTorch packages...
+        uv pip uninstall torch torchvision torchaudio
     )
+    echo [System] Installing CUDA 12.8 PyTorch [torch, torchvision, torchaudio]...
+    uv pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
+    if errorlevel 1 (
+        echo [ERROR] Failed to install CUDA PyTorch packages.
+        pause
+        exit /b 1
+    )
+)
+
+if not exist ".venv\Scripts\uvicorn.exe" (
     echo [System] Installing application dependencies into .venv...
     uv pip install -e .
     if errorlevel 1 (
