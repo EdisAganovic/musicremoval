@@ -69,6 +69,10 @@ async def lifespan(app_instance: FastAPI):
     from modules.module_ytdlp import check_and_update_ytdlp
     check_and_update_ytdlp()
 
+    # Detect local NVIDIA GPUs on startup so data/nvidia.json matches this machine
+    from modules.module_cuda import detect_and_save_nvidia_info
+    await asyncio.to_thread(detect_and_save_nvidia_info)
+
     # Load persisted data
     load_queue()
     load_notifications()

@@ -203,7 +203,7 @@ export const ModelSettingsPanel = ({
               <div className="flex flex-col">
                 <span className="text-xs font-bold text-gray-200">Parallel Segment Jobs</span>
                 <span className="text-[10px] text-gray-400">
-                  Splits audio across RTX 5070 Ti + RTX 3080 simultaneously
+                  Splits audio across all available GPUs simultaneously
                 </span>
               </div>
               <div className="flex items-center gap-1.5 bg-dark-950 p-1 rounded-lg border border-white/5">

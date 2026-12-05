@@ -189,7 +189,8 @@ def detect_and_save_nvidia_info() -> dict:
         device.setdefault("model_batch_sizes", {})
         for saved in saved_devices:
             saved_device_str = saved.get("device_str", f"cuda:{saved.get('id')}")
-            if saved_device_str == device["device_str"]:
+            saved_gpu_name = saved.get("gpu_name")
+            if saved_device_str == device["device_str"] and (not saved_gpu_name or saved_gpu_name == device.get("gpu_name")):
                 try:
                     device["batch_size"] = max(1, int(saved["batch_size"]))
                 except (KeyError, TypeError, ValueError):
