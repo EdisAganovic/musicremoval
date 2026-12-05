@@ -36,6 +36,7 @@ from colorama import Fore, Style, Back
 import os
 import sys
 import shutil
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 # Ensure UTF-8 output on Windows
 if hasattr(sys.stdout, "reconfigure"):
