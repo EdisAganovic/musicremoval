@@ -21,6 +21,7 @@ export const LibraryTable = ({
   currentTrack,
   isPlaying,
   toggleSelect,
+  selectRow,
   setDraggedItem,
   setDragOverFolder,
   handlePlayInBrowser,
@@ -153,6 +154,7 @@ export const LibraryTable = ({
                   isPlaying={isPlaying}
                   isSelected={isSelected}
                   toggleSelect={toggleSelect}
+                  selectRow={selectRow}
                   items={items}
                   selectedItems={selectedItems}
                   setDraggedItem={setDraggedItem}

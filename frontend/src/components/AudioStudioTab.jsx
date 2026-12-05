@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, memo } from "react";
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, memo } from "react";
 import axios from "axios";
 import { BACKEND_URL } from "../config";
 import { Layers, Plus } from "lucide-react";
@@ -15,6 +15,7 @@ import { DAWHeader } from "./audiostudio/components/DAWHeader";
 import { DAWTransport } from "./audiostudio/components/DAWTransport";
 import { VideoPlayerPanel } from "./audiostudio/components/VideoPlayerPanel";
 import { TimelineRuler } from "./audiostudio/components/TimelineRuler";
+import { TimelineZoomControls, MIN_ZOOM, MAX_ZOOM } from "./audiostudio/components/TimelineZoomControls";
 import { TrackLaneControls } from "./audiostudio/components/TrackLaneControls";
 import { TrackWaveform } from "./audiostudio/components/TrackWaveform";
 import { MinimapScrollbar } from "./audiostudio/components/MinimapScrollbar";
@@ -91,21 +92,42 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
   // Refs
   const videoRef = useRef(null);
   const timelineContainerRef = useRef(null);
-  useEffect(() => {
+  // Layout effect: the new lane height lands in the same frame as the minimize/restore, so lanes animate straight to it
+  useLayoutEffect(() => {
     const timeline = timelineContainerRef.current;
     if (!timeline || !fitFiveTracks || !isActive) return;
     const resize = () => {
       const ruler = timeline.querySelector('.studio-timeline-header');
       const available = timeline.clientHeight - (ruler?.getBoundingClientRect().height || 34) - 2;
-      // Fit up to five lanes without stretching a smaller project into tall rows.
-      setFitTrackHeight(Math.max(68, Math.min(80, Math.floor(available / 5))));
+      // Share the full editor height between the lanes so the workspace is always filled
+      // (transport bar stays at the bottom). Many tracks bottom out at 68px and scroll.
+      // Minimized lanes keep a fixed 68px; the open ones share what is left
+      const minimized = timeline.querySelectorAll('.studio-track-minimized').length;
+      const open = Math.max(1, timeline.querySelectorAll('.studio-track').length - minimized);
+      setFitTrackHeight(Math.max(68, Math.min(280, Math.floor((available - minimized * 68) / open))));
     };
     const observer = new ResizeObserver(resize);
     observer.observe(timeline);
     resize();
     return () => observer.disconnect();
-  }, [fitFiveTracks, isActive, activeProject?.id, activeProject?.tracks, trackSearch, modelFilter]);
+  }, [fitFiveTracks, isActive, activeProject?.id, activeProject?.tracks, trackSearch, modelFilter, minimizedTracks]);
   const timelineRulerRef = useRef(null);
+  const fitTimeline = useCallback(() => {
+    setZoomLevel(MIN_ZOOM);
+    if (timelineContainerRef.current) timelineContainerRef.current.scrollLeft = 0;
+  }, []);
+  // Ctrl + wheel over the timeline zooms (like most editors)
+  useEffect(() => {
+    const el = timelineContainerRef.current;
+    if (!el || !isActive) return;
+    const onWheel = (event) => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      setZoomLevel((z) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z + (event.deltaY < 0 ? 0.5 : -0.5))));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [isActive, activeProject?.id]);
   const isLoopingRef = useRef(isLooping);
   isLoopingRef.current = isLooping;
 
@@ -215,6 +237,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     removeCut,
     handleTrackMouseDown,
     handleSelectionFadeHandleMouseDown,
+    toggleSelectionFade,
     handleSelectionEdgeMouseDown,
     handleFadeHandleMouseDown,
     handleCutResizeMouseDown,
@@ -381,7 +404,6 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
 
       // Tools
       if (e.key === "v" || e.key === "V") { e.preventDefault(); setActiveTool("select"); }
-      if (e.key === "c" || e.key === "C") { e.preventDefault(); setActiveTool("cut"); }
       if (e.key === "z" || e.key === "Z") {
         if (!e.ctrlKey && !e.metaKey) { e.preventDefault(); applySilenceCut(); }
       }
@@ -691,6 +713,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
 
       {/* Top DAW Header */}
       <DAWHeader
+        leftOffset={activeProject?.video_file ? (layout.videoExpanded ? layout.videoWidth : 40) : 0}
         projects={projects}
         activeProject={activeProject}
         handleSelectProject={handleSelectProject}
@@ -721,8 +744,6 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
         duration={duration}
         isLooping={isLooping}
         setIsLooping={setIsLooping}
-        zoomLevel={zoomLevel}
-        setZoomLevel={setZoomLevel}
         snapGrid={snapGrid}
         setSnapGrid={setSnapGrid}
         activeTool={activeTool}
@@ -744,6 +765,10 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
         setModelFilter={setModelFilter}
         showLayoutControls={showLayoutControls}
         setShowLayoutControls={setShowLayoutControls}
+        leftOffset={activeProject?.video_file ? (layout.videoExpanded ? layout.videoWidth : 40) : 0}
+        zoomLevel={zoomLevel}
+        setZoomLevel={setZoomLevel}
+        onFitTimeline={fitTimeline}
         fitFiveTracks={fitFiveTracks}
         setFitFiveTracks={setFitFiveTracks}
         compactTracks={compactTracks}
@@ -839,6 +864,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
                       fadeInDurationMs={fadeInDurationMs}
                       handleTrackMouseDown={handleTrackMouseDown}
                       handleSelectionFadeHandleMouseDown={handleSelectionFadeHandleMouseDown}
+                      toggleSelectionFade={toggleSelectionFade}
                       handleSelectionEdgeMouseDown={handleSelectionEdgeMouseDown}
                       handleFadeHandleMouseDown={handleFadeHandleMouseDown}
                       handleCutResizeMouseDown={handleCutResizeMouseDown}
@@ -872,7 +898,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
         zoomLevel={zoomLevel}
         timelineContainerRef={timelineContainerRef}
       />
-      <div className="studio-status"><span>{passRunning ? "Separation in progress…" : isRendering ? "Rendering mix…" : activeProject ? `${tracks.filter(track => !track.muted).length} unmuted · ${tracks.filter(track => track.solo).length} solo` : "Ready for your first project"}</span><span>Space: play / pause · V: select · C: split · Z: silence</span></div>
+      <div className="studio-status"><span>{passRunning ? "Separation in progress…" : isRendering ? "Rendering mix…" : activeProject ? `${tracks.filter(track => !track.muted).length} unmuted · ${tracks.filter(track => track.solo).length} solo` : "Ready for your first project"}</span><span>Space: play / pause · V: select · Z: silence · Double-click a track header: minimize</span></div>
 
       {/* Modals */}
       <StudioModals

@@ -93,8 +93,8 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
         return {
           start: s,
           end: e,
-          fadeOut: Math.min(dur * 0.48, Math.max(0.01, (c.fade_out_ms || 100) / 1000.0)),
-          fadeIn: Math.min(dur * 0.48, Math.max(0.01, (c.fade_in_ms || 100) / 1000.0)),
+          fadeOut: Math.min(dur * 0.48, Math.max(0, (c.fade_out_ms ?? 100) / 1000.0)),
+          fadeIn: Math.min(dur * 0.48, Math.max(0, (c.fade_in_ms ?? 100) / 1000.0)),
         };
       })
       .sort((a, b) => a.start - b.start);
@@ -142,7 +142,9 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
       // 1. Fade OUT (from cutStart to cutStart + fadeOut)
       if (cutStart > offset) {
         gainNode.gain.setValueAtTime(baseVol, tCtx(cutStart));
-        gainNode.gain.setValueCurveAtTime(scaledHannOut, tCtx(cutStart), Math.max(0.0001, cut.fadeOut));
+        if (cut.fadeOut > 0) {
+          gainNode.gain.setValueCurveAtTime(scaledHannOut, tCtx(cutStart), Math.max(0.0001, cut.fadeOut));
+        }
       } else if (offset >= cutStart && offset < fadeOutEnd) {
         gainNode.gain.linearRampToValueAtTime(0.0, tCtx(fadeOutEnd));
       }
@@ -154,8 +156,13 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
 
       // 3. Fade IN (from cutEnd - fadeIn to cutEnd)
       if (fadeInStart > offset) {
-        gainNode.gain.setValueAtTime(0.0, tCtx(fadeInStart));
-        gainNode.gain.setValueCurveAtTime(scaledHannIn, tCtx(fadeInStart), Math.max(0.0001, cut.fadeIn));
+        if (cut.fadeIn > 0) {
+          gainNode.gain.setValueAtTime(0.0, tCtx(fadeInStart));
+          gainNode.gain.setValueCurveAtTime(scaledHannIn, tCtx(fadeInStart), Math.max(0.0001, cut.fadeIn));
+        } else {
+          // Fade in switched off: the sound comes back with a hard edge
+          gainNode.gain.setValueAtTime(baseVol, tCtx(cutEnd));
+        }
       } else if (offset >= fadeInStart && offset < cutEnd) {
         gainNode.gain.linearRampToValueAtTime(baseVol, tCtx(cutEnd));
       }

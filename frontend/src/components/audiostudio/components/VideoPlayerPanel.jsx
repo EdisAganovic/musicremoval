@@ -1,7 +1,10 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { PanelResizeHandle } from "./PanelResizeHandle";
-import { Video, Maximize2, Minimize2 } from "lucide-react";
+import { Video, Maximize2, Minimize2, Expand } from "lucide-react";
 import { BACKEND_URL } from "../../../config";
+import { libraryAPI } from "../../../api/index.js";
+import { VideoPlaybackNotice } from "../../VideoPlaybackNotice";
+import { describeVideoFailure } from "../../../utils/describeVideoFailure";
 
 export function VideoPlayerPanel({
   videoFile,
@@ -13,7 +16,20 @@ export function VideoPlayerPanel({
   setVideoWidth,
   isPlayingRef
 }) {
+  const [playbackIssue, setPlaybackIssue] = useState(null);
+  const fileName = videoFile ? videoFile.split(/[/\\]/).pop() : "";
+
+  useEffect(() => { setPlaybackIssue(null); }, [videoFile]);
+
   if (!videoFile) return null;
+
+  const goFullscreen = () => {
+    const el = videoRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) document.exitFullscreen?.();
+    else (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el);
+  };
+  const checkPlayback = () => setPlaybackIssue(describeVideoFailure(videoRef.current, fileName));
 
   return (
     <div
@@ -28,6 +44,17 @@ export function VideoPlayerPanel({
           <Video className="w-3.5 h-3.5 text-blue-400 shrink-0" />
           {videoExpanded && <span className="truncate">Reference Video</span>}
         </div>
+        {videoExpanded && !playbackIssue && (
+          <button
+            type="button"
+            onClick={goFullscreen}
+            className="ml-auto p-1 text-gray-400 hover:text-white rounded hover:bg-white/5 transition"
+            title="Full screen video (or double-click the video; Esc to exit)"
+            aria-label="Full screen video"
+          >
+            <Expand className="w-3.5 h-3.5" />
+          </button>
+        )}
         <button
           onClick={() => setVideoExpanded(!videoExpanded)}
           className="p-1 text-gray-400 hover:text-white rounded hover:bg-white/5 transition"
@@ -48,13 +75,21 @@ export function VideoPlayerPanel({
                 preload="auto"
                 muted
                 playsInline
+                onDoubleClick={goFullscreen}
+                onError={checkPlayback}
+                onLoadedMetadata={checkPlayback}
                 onPlay={() => {
                   if (videoRef.current && !isPlayingRef.current) {
                     videoRef.current.pause();
                   }
                 }}
                 style={{ height: `${videoHeight}px`, maxHeight: 'calc(100% - 30px)' }}
-                className="w-full min-h-0 object-contain rounded-lg shadow-xl bg-black border border-gray-900"
+                className={`w-full min-h-0 object-contain rounded-lg shadow-xl bg-black border border-gray-900 ${playbackIssue ? "hidden" : ""}`}
+              />
+              <VideoPlaybackNotice
+                compact
+                message={playbackIssue}
+                onOpenExternal={() => libraryAPI.openFile(videoFile).catch(() => {})}
               />
               <div className="mt-2 text-[10px] text-gray-500 font-mono text-center truncate w-full">
                 {videoFile.split(/[/\\]/).pop()}

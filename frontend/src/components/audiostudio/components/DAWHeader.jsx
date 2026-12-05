@@ -34,7 +34,8 @@ export function DAWHeader({
   handleExportMix,
   handleRemuxVideo,
   passRunning,
-  onBatchExports
+  onBatchExports,
+  leftOffset = 0
 }) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef(null);
@@ -51,16 +52,22 @@ export function DAWHeader({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [dropdownOpen]);
 
+  // When the video panel is wide enough, line the header up with the columns below:
+  // project controls above the video, action buttons starting above the search / mixer.
+  const aligned = !!activeProject && leftOffset >= 340;
   return (
-    <header className="studio-header px-5 py-2.5 border-b border-gray-800 flex flex-wrap items-center justify-between gap-3 select-none">
+    <header
+      className={`studio-header py-2.5 border-b border-gray-800 flex flex-wrap items-center gap-3 select-none ${aligned ? "" : "px-5 justify-between"}`}
+      style={aligned ? { paddingLeft: 0, paddingRight: 20, columnGap: 0 } : undefined}
+    >
       {/* Left: Project Selector & Brand */}
-      <div className="flex items-center gap-3">
-        <div className="relative flex items-center gap-1.5" ref={dropdownRef}>
+      <div className="flex items-center gap-3" style={aligned ? { width: leftOffset, paddingLeft: 20, flexShrink: 0 } : undefined}>
+        <div className="relative flex items-center gap-1.5 min-w-0" ref={dropdownRef}>
           {/* Custom Project Dropdown Trigger */}
           <button
             onClick={() => setDropdownOpen(prev => !prev)}
             data-studio-control="project"
-            className="flex items-center gap-2 bg-[#11192e] hover:bg-[#16213c] border border-gray-700/80 hover:border-blue-500/60 rounded-lg px-3 py-1.5 text-xs text-gray-200 font-semibold focus:outline-none transition shadow-sm max-w-[240px]"
+            className="flex items-center gap-2 bg-[#11192e] hover:bg-[#16213c] border border-gray-700/80 hover:border-blue-500/60 rounded-lg px-3 py-1.5 text-xs text-gray-200 font-semibold focus:outline-none transition shadow-sm max-w-[240px] min-w-0"
             title="Switch or Manage Audio Projects"
             aria-expanded={dropdownOpen}
           >
@@ -82,6 +89,19 @@ export function DAWHeader({
           >
             <Plus className="w-4 h-4" />
           </button>
+
+          {/* Save Project: sits with the other project actions */}
+          {activeProject && (
+            <button
+              onClick={saveProjectManual}
+              className="p-1.5 bg-[#11192e] hover:bg-gray-800 text-gray-300 hover:text-white border border-gray-700/80 rounded-lg transition"
+              title="Save Project (Auto-saves on edits)"
+              aria-label="Save project"
+              data-studio-control="icon"
+            >
+              <Save className="w-3.5 h-3.5" />
+            </button>
+          )}
 
           {/* Delete Active Project Button */}
           {activeProject && (
@@ -168,19 +188,11 @@ export function DAWHeader({
             </div>
           )}
         </div>
-
-        {activeProject && (
-          <div className="hidden sm:flex items-center gap-2 border-l border-gray-800 pl-3">
-            <span className="px-2 py-0.5 bg-blue-950/60 text-blue-300 border border-blue-800/50 rounded-full text-[10px] font-mono">
-              {activeProject.tracks?.length || 0} Stems
-            </span>
-          </div>
-        )}
       </div>
 
       {/* Right: Actions & History */}
       {activeProject && (
-        <div className="studio-action-group flex items-center gap-2">
+        <div className="studio-action-group flex flex-1 items-center gap-2 min-w-0" style={aligned ? { marginLeft: 10 } : undefined}>
           {/* Undo / Redo */}
           <div className="studio-history flex items-center bg-[#11192e] border border-gray-800 rounded-lg p-0.5">
             <button
@@ -223,18 +235,8 @@ export function DAWHeader({
             <span>Import Voice</span>
           </button>
 
-          {/* Save Project */}
-          <button
-            onClick={saveProjectManual}
-            className="p-1.5 bg-[#11192e] hover:bg-gray-800 text-gray-300 hover:text-white border border-gray-700/80 rounded-lg transition"
-            title="Save Project (Auto-saves on edits)"
-            aria-label="Save project"
-          >
-            <Save className="w-3.5 h-3.5" />
-          </button>
-
-          {/* Export Audio Mix */}
-          <button onClick={onBatchExports} className="px-3 py-1.5 bg-[#11192e] border border-gray-700/80 rounded-lg text-xs font-semibold flex items-center gap-1.5" title="Prepare and manage batch audio exports"><ListTodo className="w-3.5 h-3.5" /><span>Batch exports</span></button>
+          {/* Export actions live together on the far right */}
+          <button onClick={onBatchExports} style={{ marginLeft: "auto" }} className="px-3 py-1.5 bg-[#11192e] border border-gray-700/80 rounded-lg text-xs font-semibold flex items-center gap-1.5" title="Prepare and manage batch audio exports"><ListTodo className="w-3.5 h-3.5" /><span>Batch exports</span></button>
           <button
             onClick={handleExportMix}
             disabled={isRendering}

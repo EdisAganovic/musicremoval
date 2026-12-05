@@ -1,5 +1,19 @@
 # Frontend Changelog
 
+## [0.0.22] - 2026-12-06 🚀
+
+### [Added]
+- **Audio Studio**: Selection overlay redesigned with curved fade ramps; it switches between an in-selection strip and a docked callout depending on width. Fade in and fade out can each be turned off (hard edge).
+- **Audio Studio**: Silence tool: drag over a track and release to mute that part.
+- **Audio Studio**: Compact track header with delete, model badge and double-click to minimize or restore (animated). Clear separators between tracks.
+- **Audio Studio**: Editor height fills the window; zoom/fit controls (green) moved to the toolbar; export buttons grouped on the right; video full-screen; project and action buttons aligned with the mixer and search.
+- **Video**: Notice card when the browser cannot play a video, in the Library preview and the Studio reference player.
+- **Library**: Single click highlights a row; Ctrl and Shift for multiple selection.
+- `update.bat` runs `git pull`.
+
+### [Removed]
+- Razor/Split tool and its S/C shortcuts (there is no clip model to split into).
+
 ## [0.0.21] - 2026-12-05 🚀
 
 ### [Added]

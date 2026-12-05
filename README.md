@@ -1,10 +1,10 @@
 # Audio Splitter Pro
 
-**Version:** 0.0.21 | **Last Updated:** 2026-12-05
+**Version:** 0.0.22 | **Last Updated:** 2026-12-06
 
 A professional AI-powered vocal separation and audio workstation tool with a modern web interface. Remove vocals or background music from any video/audio file using state-of-the-art AI engines (Demucs, Spleeter, Roformer & TIGER-DnR), then refine the result in a built-in multi-track Audio Studio.
 
-![Version](https://img.shields.io/badge/version-0.0.21-emerald)
+![Version](https://img.shields.io/badge/version-0.0.22-emerald)
 ![Python](https://img.shields.io/badge/python-3.11+-blue.svg)
 ![FastAPI](https://img.shields.io/badge/fastapi-0.129+-green.svg)
 ![React](https://img.shields.io/badge/react-18.0+-61dafb.svg)
@@ -687,6 +687,15 @@ _Times include both Spleeter + Demucs processing with alignment_
 ## 📝 Changelog
 
 See [docs/backend_changelog.md](docs/backend_changelog.md) and [docs/frontend_changelog.md](docs/frontend_changelog.md) for detailed version history.
+
+### v0.0.22 (2026-12-06)
+- ✅ **Audio Studio**: Redesigned selection overlay with curved fade ramps that adapts to short and long selections; fade in and fade out can each be switched off
+- ✅ **Audio Studio**: The Silence tool now works: drag over a track to mute that part
+- ✅ **Audio Studio**: Compact track headers with delete, the model badge (e.g. TIGER) and double-click to minimize or restore with animation; clear lines between tracks
+- ✅ **Audio Studio**: Editor fills the window height with the transport at the bottom; zoom and fit controls moved next to the timeline; export buttons grouped on the right; full-screen video
+- ✅ **Video**: A clear notice when the browser cannot play a video (e.g. some MKV codecs)
+- ✅ **Library**: Single click highlights a row (Ctrl and Shift for multiple)
+- ✅ `update.bat` runs `git pull` for easy updates
 
 ### v0.0.21 (2026-12-05)
 - ✅ **Audio Studio**: Track selection no longer overlaps; timeline clicks now land on the right time and the playhead follows while paused

@@ -482,6 +482,27 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, isA
         );
     };
 
+    // Single click highlights a row; Ctrl/Cmd adds or removes it; Shift selects a range from the last click
+    const lastClickedRef = useRef(null);
+    const selectRow = (taskId, event) => {
+        if (event?.shiftKey && lastClickedRef.current) {
+            const ids = paginatedItems.map(item => item.task_id);
+            const a = ids.indexOf(lastClickedRef.current);
+            const b = ids.indexOf(taskId);
+            if (a !== -1 && b !== -1) {
+                const [from, to] = a < b ? [a, b] : [b, a];
+                setSelectedItems(ids.slice(from, to + 1));
+                return;
+            }
+        }
+        lastClickedRef.current = taskId;
+        if (event?.ctrlKey || event?.metaKey) {
+            toggleSelect(taskId);
+        } else {
+            setSelectedItems([taskId]);
+        }
+    };
+
     const selectAll = () => {
         if (selectedItems.length === filteredItems.length) {
             setSelectedItems([]);
@@ -734,6 +755,7 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, isA
                     currentTrack={currentTrack}
                     isPlaying={isPlaying}
                     toggleSelect={toggleSelect}
+                    selectRow={selectRow}
                     setDraggedItem={setDraggedItem}
                     setDragOverFolder={setDragOverFolder}
                     handlePlayInBrowser={handlePlayInBrowser}

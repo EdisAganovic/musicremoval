@@ -44,6 +44,8 @@
 .studio-track-controls button[title="Rename Track"] { opacity: .65; }
 .studio-track-controls .group\/title { gap: 4px; }
 .studio-track .waveform-lane { height: 100%; min-width: 0; background-color: #0b1015; background-image: linear-gradient(to right, #ffffff04 1px, transparent 1px), linear-gradient(to bottom, transparent calc(50% - .5px), #ffffff0b 50%, transparent calc(50% + .5px)); background-size: 80px 100%, 100% 100%; }
+/* Own stacking context: selection overlays/toolbars must scroll *under* the sticky mixer column, never over it */
+.studio-track .waveform-lane { isolation: isolate; z-index: 0; }
 .studio-track:nth-child(even) .waveform-lane { background-color: #0e1318; }
 .studio-track-muted .waveform-lane canvas { opacity: .3; }
 .studio-compact .studio-track { height: max(var(--studio-min-track-height, 128px), calc(var(--studio-track-height, 144px) - 20px)); }
@@ -232,3 +234,35 @@
 .studio-track-controls button[data-track-action="mute"][aria-pressed="true"] { background: #42282d; color: #f1b1bb; border-color: #78505a; }
 .studio-track-controls button[data-track-action="solo"][aria-pressed="true"] { background: #40351f; color: #f7d490; border-color: #7d6436; }
 .studio-track-controls .studio-normalize { background: #1a2b2d; border-color: #354d4c; color: #b7d7d2; }
+/* Compact track header: no collapse toggle, model badge next to the name, delete beside Mute / Solo */
+.studio-mini-actions { margin-left: 0; }
+.studio-mini-title > span.studio-model-badge { flex-shrink: 0; padding: 1px 6px; border-radius: 999px; font-size: 9px; font-weight: 600; letter-spacing: .04em; color: #9fc7e8; background: #16293a; border: 1px solid #28465f; }
+.studio-mini-title > span:not(.studio-model-badge) { min-width: 0; flex: 0 1 auto; }
+.studio-mini-actions button[data-track-action="delete"] { color: #c98a93; }
+.studio-mini-actions button[data-track-action="delete"]:hover { background: #3a2026; border-color: #78505a; color: #f1b1bb; }
+.studio-mini-actions button[data-track-action="delete"][aria-pressed="true"] { background: #b4233c; border-color: #e05a70; color: #fff; }
+/* Clear separation between tracks: a visible divider, and the colour bar is a pill inset from the row edges so two same-coloured tracks never merge */
+.studio-workspace .studio-track { border-bottom: 1px solid #3a4856; box-shadow: inset 0 1px 0 #ffffff0d; }
+.studio-workspace .studio-track .waveform-lane { border-bottom: 0; }
+.studio-workspace .studio-track-controls, .studio-workspace .studio-mini-controls { border-left: 0; }
+.studio-workspace .studio-track-controls::before, .studio-workspace .studio-mini-controls::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 4px; border-radius: 0 3px 3px 0; background: var(--track-color); }
+.studio-workspace .studio-track:nth-child(even) .studio-mini-controls, .studio-workspace .studio-track:nth-child(even) .studio-track-controls { background: #151f28; }
+.studio-workspace .studio-track-controls, .studio-workspace .studio-mini-controls { border-right: 1px solid #3a4856; }
+/* Smooth minimize / restore (and fit-to-height changes) */
+.studio-workspace .studio-track { transition: height .24s cubic-bezier(.4, 0, .2, 1), min-height .24s cubic-bezier(.4, 0, .2, 1); }
+@media (prefers-reduced-motion: reduce) { .studio-workspace .studio-track { transition: none; } }
+/* MIXER heading text lines up with the track names and the right-hand controls below it (both use 10px side padding) */
+.studio-workspace .studio-mixer-heading { padding-left: 10px; padding-right: 10px; }
+@media (max-width: 1100px) { .studio-workspace .studio-mixer-heading, .studio-workspace .studio-mini-controls, .studio-workspace .studio-track-controls { width: clamp(240px, var(--studio-mixer-width), 280px); } }
+/* Search and source filter start at the left edge; the workspace title follows them */
+
+.studio-workspace .studio-toolbar .studio-search { width: 260px; }
+.studio-workspace .studio-toolbar .studio-search { width: calc(var(--studio-mixer-width) - 20px); min-width: 200px; }
+.studio-workspace .studio-toolbar .studio-ruler-zoom { margin-left: auto; }
+.studio-workspace .studio-toolbar { flex-wrap: nowrap; }
+.studio-workspace .studio-heading-cell { flex-shrink: 0; margin-right: -16px; padding-left: 20px; overflow: hidden; box-sizing: border-box; }
+.studio-workspace .studio-heading-cell .studio-heading { margin: 0; }
+
+.studio-action-group { align-items: center; }
+.studio-action-group > button { height: 34px !important; min-height: 34px; padding-top: 0 !important; padding-bottom: 0 !important; box-sizing: border-box; }
+.studio-action-group > button[aria-label], .studio-action-group > button.inline-grid { width: 34px; padding: 0 !important; }

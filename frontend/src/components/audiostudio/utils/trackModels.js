@@ -1,15 +1,15 @@
 // Human-readable info for the separation model that produced a track.
 const MODELS = {
-  tiger: { name: "TIGER-DnR", description: "Splits dialogue, effects and music" },
-  demucs: { name: "Demucs", description: "Vocals / instrumental separation" },
-  spleeter: { name: "Spleeter", description: "Vocals / accompaniment separation" },
-  roformer: { name: "Roformer BGM", description: "Background music separation" },
-  source: { name: "Original", description: "Source file, not separated" },
+  tiger: { short: "TIGER", name: "TIGER-DnR", description: "Splits dialogue, effects and music" },
+  demucs: { short: "Demucs", name: "Demucs", description: "Vocals / instrumental separation" },
+  spleeter: { short: "Spleeter", name: "Spleeter", description: "Vocals / accompaniment separation" },
+  roformer: { short: "Roformer", name: "Roformer BGM", description: "Background music separation" },
+  source: { short: "Original", name: "Original", description: "Source file, not separated" },
 };
 
 export function getTrackModelInfo(model) {
   const key = String(model || "source").toLowerCase();
-  return MODELS[key] || { name: String(model), description: "Separation model" };
+  return MODELS[key] || { short: String(model), name: String(model), description: "Separation model" };
 }
 
 export function formatPan(pan = 0) {

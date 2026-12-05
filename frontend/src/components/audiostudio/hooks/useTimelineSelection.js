@@ -38,10 +38,29 @@ export function useTimelineSelection({
     return () => [...cleanups].forEach((cleanup) => cleanup());
   }, []);
 
-  const applySilenceCut = useCallback(() => {
-    if (!dragSelection || !activeProject) return;
-    const start = Math.min(dragSelection.start, dragSelection.end);
-    const end = Math.max(dragSelection.start, dragSelection.end);
+  // Remember the last non-zero fade so switching a side back on restores it
+  const lastFadeMs = useRef({ fade_out: 100, fade_in: 100 });
+  const toggleSelectionFade = useCallback(
+    (fadeType) => {
+      const isOut = fadeType === "fade_out";
+      const current = isOut ? fadeOutDurationMs : fadeInDurationMs;
+      const set = isOut ? setFadeOutDurationMs : setFadeInDurationMs;
+      if (current > 0) {
+        lastFadeMs.current[fadeType] = current;
+        set(0);
+      } else {
+        set(lastFadeMs.current[fadeType] || 100);
+      }
+    },
+    [fadeOutDurationMs, fadeInDurationMs]
+  );
+
+  const applySilenceCut = useCallback((sel) => {
+    // `sel` is passed by the Silence tool on mouse release; the buttons/Z key use the current selection
+    const target = sel && sel.trackId ? sel : dragSelection;
+    if (!target || !activeProject) return;
+    const start = Math.min(target.start, target.end);
+    const end = Math.max(target.end, target.start);
     if (end - start < 0.05) {
       setDragSelection(null);
       return;
@@ -58,7 +77,7 @@ export function useTimelineSelection({
     };
 
     const updatedTracks = activeProject.tracks.map((t) => {
-      if (t.id !== dragSelection.trackId) return t;
+      if (t.id !== target.trackId) return t;
       return { ...t, cuts: [...(t.cuts || []), newCut] };
     });
 
@@ -145,10 +164,6 @@ export function useTimelineSelection({
       const clickX = e.clientX - rect.left;
       const startTime = snapToGrid((clickX / rect.width) * projDur, snapGrid);
 
-      if (activeTool === "cut") {
-        seekTo(startTime, activeProject?.tracks);
-        return;
-      }
 
       // Track the drag in a local variable so mouse-up can decide without
       // running side effects (seekTo) inside a state updater.
@@ -169,12 +184,15 @@ export function useTimelineSelection({
         if (Math.abs(selection.end - selection.start) < 0.05) {
           setDragSelection(null);
           seekTo(selection.start, activeProject?.tracks);
+        } else if (activeTool === "silence") {
+          // Silence tool: releasing the drag silences that part right away
+          applySilenceCut(selection);
         }
       };
 
       trackDrag(onMouseMove, onMouseUp);
     },
-    [activeTool, snapGrid, getProjectDuration, seekTo, activeProject, trackDrag]
+    [activeTool, applySilenceCut, snapGrid, getProjectDuration, seekTo, activeProject, trackDrag]
   );
 
   const handleSelectionFadeHandleMouseDown = useCallback(
@@ -196,18 +214,12 @@ export function useTimelineSelection({
           0,
           Math.min(projDur, (mouseX / rect.width) * projDur)
         );
+        // Dragging the handle onto the selection edge switches the fade off (0 ms)
+        const snapOff = (sec) => (sec < 0.015 ? 0 : Math.min(selDur * 0.48, sec));
         if (fadeType === "fade_out") {
-          const deltaSec = Math.max(
-            0.01,
-            Math.min(selDur * 0.48, mouseTime - selStart)
-          );
-          setFadeOutDurationMs(Math.round(deltaSec * 1000));
+          setFadeOutDurationMs(Math.round(snapOff(mouseTime - selStart) * 1000));
         } else {
-          const deltaSec = Math.max(
-            0.01,
-            Math.min(selDur * 0.48, selEnd - mouseTime)
-          );
-          setFadeInDurationMs(Math.round(deltaSec * 1000));
+          setFadeInDurationMs(Math.round(snapOff(selEnd - mouseTime) * 1000));
         }
       };
 
@@ -275,20 +287,11 @@ export function useTimelineSelection({
         );
         const cutDur = Math.max(0.1, cut.end - cut.start);
 
-        let newFadeMs;
-        if (fadeType === "fade_out") {
-          const deltaSec = Math.max(
-            0.01,
-            Math.min(cutDur * 0.48, mouseTime - cut.start)
-          );
-          newFadeMs = Math.round(deltaSec * 1000);
-        } else {
-          const deltaSec = Math.max(
-            0.01,
-            Math.min(cutDur * 0.48, cut.end - mouseTime)
-          );
-          newFadeMs = Math.round(deltaSec * 1000);
-        }
+        // Dragging the handle onto the cut edge switches the fade off (0 ms)
+        const snapOff = (sec) => (sec < 0.015 ? 0 : Math.min(cutDur * 0.48, sec));
+        const newFadeMs = Math.round(
+          snapOff(fadeType === "fade_out" ? mouseTime - cut.start : cut.end - mouseTime) * 1000
+        );
 
         workingTracks = workingTracks.map((t) => {
           if (t.id !== trackId) return t;
@@ -373,6 +376,7 @@ export function useTimelineSelection({
     setFadeInDurationMs,
     fadeOutDurationMs,
     setFadeOutDurationMs,
+    toggleSelectionFade,
     applySilenceCut,
     applyDeleteCut,
     removeCut,

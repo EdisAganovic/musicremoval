@@ -21,6 +21,7 @@ export const LibraryItemRow = ({
   isPlaying,
   isSelected,
   toggleSelect,
+  selectRow,
   items,
   selectedItems,
   setDraggedItem,
@@ -58,13 +59,15 @@ export const LibraryItemRow = ({
         setDraggedItem(null);
         setDragOverFolder(null);
       }}
-      className={`transition-all cursor-pointer group ${
+      aria-selected={isSelected}
+      className={`transition-all cursor-pointer group select-none ${
         isCurrentTrack
           ? "bg-emerald-500/10 border-l-2 border-emerald-500"
           : isSelected
-          ? "bg-primary-500/10"
+          ? "bg-primary-500/20 border-l-2 border-primary-400"
           : "bg-dark-800/40 hover:bg-dark-800/60"
       }`}
+      onClick={(e) => selectRow?.(item.task_id, e)}
       onDoubleClick={() => handlePlayInBrowser(item)}
       onContextMenu={(e) => handleContextMenu(e, item)}
     >

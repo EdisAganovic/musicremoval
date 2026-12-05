@@ -1,12 +1,19 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { Trash2, Edit3, FolderPlus, Download, Music2, X } from "lucide-react";
 import { libraryAPI } from "../../api/index.js";
 import toast from "react-hot-toast";
+import { VideoPlaybackNotice } from "../VideoPlaybackNotice";
+import { describeVideoFailure } from "../../utils/describeVideoFailure";
 
 export const VideoPreviewModal = ({ videoPreview, setVideoPreview }) => {
+  const [playbackIssue, setPlaybackIssue] = useState(null);
+  useEffect(() => { setPlaybackIssue(null); }, [videoPreview?.url]);
   if (!videoPreview) return null;
+  const openDesktop = () =>
+    libraryAPI.openFile(videoPreview.path).catch(() => toast.error("Cannot open video in desktop player."));
+  const checkPlayback = (e) => setPlaybackIssue(describeVideoFailure(e.currentTarget, videoPreview.title));
 
   return createPortal(
     <div
@@ -43,18 +50,20 @@ export const VideoPreviewModal = ({ videoPreview, setVideoPreview }) => {
           </button>
         </div>
         <div className="bg-black">
+          {playbackIssue && (
+            <div className="p-6">
+              <VideoPlaybackNotice message={playbackIssue} onOpenExternal={openDesktop} />
+            </div>
+          )}
           <video
             key={videoPreview.url}
-            className="mx-auto max-h-[72vh] w-full"
+            className={`mx-auto max-h-[72vh] w-full ${playbackIssue ? "hidden" : ""}`}
             controls
             autoPlay
             preload="metadata"
             src={videoPreview.url}
-            onError={() =>
-              toast.error(
-                "This video format cannot be played by this browser. Try Open in Desktop Player."
-              )
-            }
+            onError={checkPlayback}
+            onLoadedMetadata={checkPlayback}
           >
             Your browser does not support this video format.
           </video>
@@ -62,11 +71,7 @@ export const VideoPreviewModal = ({ videoPreview, setVideoPreview }) => {
         <div className="flex justify-end gap-2 border-t border-white/10 px-4 py-3">
           <button
             type="button"
-            onClick={() =>
-              libraryAPI
-                .openFile(videoPreview.path)
-                .catch(() => toast.error("Cannot open video in desktop player."))
-            }
+            onClick={openDesktop}
             className="rounded-lg bg-dark-800 px-3 py-2 text-xs font-medium text-gray-300 transition-colors hover:bg-dark-700 hover:text-white"
           >
             Open in Desktop Player

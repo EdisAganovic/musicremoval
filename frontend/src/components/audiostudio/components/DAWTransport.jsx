@@ -4,12 +4,9 @@ import {
   Pause,
   Square,
   Volume2,
-  Scissors,
   VolumeX,
   MousePointer,
   RotateCcw,
-  ZoomIn,
-  ZoomOut,
   Magnet
 } from "lucide-react";
 import { formatTime } from "../utils/audioMath";
@@ -24,8 +21,6 @@ export function DAWTransport({
   duration,
   isLooping,
   setIsLooping,
-  zoomLevel,
-  setZoomLevel,
   snapGrid,
   setSnapGrid,
   activeTool,
@@ -117,19 +112,6 @@ export function DAWTransport({
             <span className="hidden sm:inline">Select</span>
           </button>
           <button
-            onClick={() => setActiveTool("cut")}
-            className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 transition ${
-              activeTool === "cut"
-                ? "bg-rose-600 text-white shadow-sm"
-                : "text-gray-400 hover:text-white"
-            }`}
-            title="Razor Split Tool (C)"
-            aria-pressed={activeTool === "cut"}
-          >
-            <Scissors className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Split</span>
-          </button>
-          <button
             onClick={() => setActiveTool("silence")}
             className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 transition ${
               activeTool === "silence"
@@ -158,27 +140,6 @@ export function DAWTransport({
             <option value={0.5} className="bg-[#0f172a]">Snap: 0.5s</option>
             <option value={1.0} className="bg-[#0f172a]">Snap: 1.0s</option>
           </select>
-        </div>
-
-        {/* Timeline Zoom */}
-        <div className="studio-transport-control studio-zoom-control flex items-center gap-1 bg-[#172038] px-1.5 py-0.5 rounded-xl border border-gray-700/60">
-          <button
-            onClick={() => setZoomLevel(prev => Math.max(1.0, prev - 0.5))}
-            className="p-1 text-gray-400 hover:text-white rounded hover:bg-white/5 transition"
-            title="Zoom Out Timeline"
-          >
-            <ZoomOut className="w-3.5 h-3.5" />
-          </button>
-          <span className="text-[11px] font-mono font-bold text-gray-300 px-1 min-w-[28px] text-center">
-            {zoomLevel.toFixed(1)}x
-          </span>
-          <button
-            onClick={() => setZoomLevel(prev => Math.min(5.0, prev + 0.5))}
-            className="p-1 text-gray-400 hover:text-white rounded hover:bg-white/5 transition"
-            title="Zoom In Timeline"
-          >
-            <ZoomIn className="w-3.5 h-3.5" />
-          </button>
         </div>
       </div>
 

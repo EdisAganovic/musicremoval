@@ -1,9 +1,11 @@
 import React from "react";
 import { Search, SlidersHorizontal, Layers } from "lucide-react";
 import { StudioLayoutControls } from "./StudioLayoutControls";
+import { TimelineZoomControls } from "./TimelineZoomControls";
 
 export const StudioToolbar = ({
   activeProject,
+  leftOffset = 0,
   tracks,
   models,
   trackSearch,
@@ -12,6 +14,9 @@ export const StudioToolbar = ({
   setModelFilter,
   showLayoutControls,
   setShowLayoutControls,
+  zoomLevel,
+  setZoomLevel,
+  onFitTimeline,
   fitFiveTracks,
   setFitFiveTracks,
   compactTracks,
@@ -22,20 +27,28 @@ export const StudioToolbar = ({
 }) => {
   return (
     <>
-      <div className="studio-toolbar">
-        <div className="studio-heading">
-          <Layers size={17} />
-          <div>
-            <strong>Separation workspace</strong>
-            <span>
-              {activeProject
-                ? `${tracks.length} stems · ${models.length} sources`
-                : "Build, compare, and mix your stems"}
-            </span>
+      <div className="studio-toolbar" style={{ paddingLeft: 0 }}>
+        {/* Title cell: as wide as the reference video panel, so the title sits above the video
+            and the search below starts exactly above the mixer */}
+        {(leftOffset > 0 || !activeProject) && (
+          <div className="studio-heading-cell" style={{ width: leftOffset || "auto" }}>
+            {(leftOffset > 60 || !activeProject) && (
+          <div className="studio-heading">
+            <Layers size={17} />
+            <div>
+              <strong>Separation workspace</strong>
+              <span>
+                {activeProject
+                  ? `${tracks.length} stems · ${models.length} sources`
+                  : "Build, compare, and mix your stems"}
+              </span>
+            </div>
           </div>
-        </div>
+            )}
+          </div>
+        )}
         {activeProject && (
-          <div className="studio-filters">
+          <div className="studio-filters" style={{ marginLeft: 10 }}>
             <label className="studio-search">
               <Search size={14} />
               <input
@@ -67,35 +80,16 @@ export const StudioToolbar = ({
             </select>
           </div>
         )}
+        {activeProject && <TimelineZoomControls zoomLevel={zoomLevel} setZoomLevel={setZoomLevel} onFit={onFitTimeline} />}
         <div className="studio-view-controls">
           <button
             aria-expanded={showLayoutControls}
             aria-controls="studio-layout-controls"
             onClick={() => setShowLayoutControls((value) => !value)}
+            title="Track height, panel sizes and layout"
           >
             <SlidersHorizontal size={14} />
-            <span>Layout</span>
-          </button>
-          <button
-            aria-pressed={fitFiveTracks}
-            onClick={() => setFitFiveTracks((value) => !value)}
-            title="Fit five waveform lanes"
-          >
-            <Layers size={14} />
-            <span>Fit 5</span>
-          </button>
-          <button
-            aria-pressed={compactTracks}
-            disabled={fitFiveTracks}
-            onClick={() => setCompactTracks((value) => !value)}
-            title={
-              fitFiveTracks
-                ? "Turn off Fit 5 to use manual compact sizing"
-                : "Toggle compact track lanes"
-            }
-          >
-            <SlidersHorizontal size={14} />
-            <span>Compact</span>
+            <span>View</span>
           </button>
         </div>
       </div>
@@ -107,6 +101,9 @@ export const StudioToolbar = ({
           onClose={() => setShowLayoutControls(false)}
           hasVideo={!!activeProject?.video_file}
           fitFiveTracks={fitFiveTracks}
+          setFitFiveTracks={setFitFiveTracks}
+          compactTracks={compactTracks}
+          setCompactTracks={setCompactTracks}
         />
       )}
     </>

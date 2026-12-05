@@ -1,5 +1,9 @@
 # Backend Changelog
 
+## [0.0.22] - 2026-12-06 🚀
+
+No backend API changes; version bump only.
+
 ## [0.0.21] - 2026-12-05 🚀
 
 ### [Added]
