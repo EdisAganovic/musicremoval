@@ -16,6 +16,7 @@
 - **Separation**: finished jobs in the queue panel have Vocals and Music play buttons.
 
 ### [Changed]
+- Sidebar order: Downloader is now first (then Separation, Music Analyzer, Audio Studio, Library). The app still opens on Separation.
 - Downloader: the big paste box folds to two lines after Analyze; progress with speed, time left, running time and Cancel replaces the Download buttons while a download runs (settings lock); one "Download complete" card at the top with Play, Open in Separation, Show in Library and Download another; the clean-link note shows only for playlist/time parameters; the queue starts open with the active download first; Audio/Video choice is remembered; desktop notification when a download finishes in a background window.
 - Separation queue: "Recently finished" has a Clear button and starts empty after every app start.
 - Removed the unused old Downloader layout and its components (about 800 lines).

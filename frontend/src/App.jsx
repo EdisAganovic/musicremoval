@@ -53,7 +53,7 @@ import { deviceKey, rebalanceSplit, toIntegerSplit } from './components/gpuSplit
 // Keep the editor and its styles out of the startup bundle.
 const AudioStudioTab = lazy(() => import('./components/AudioStudioTab'));
 
-const VALID_TABS = ['separation', 'analyzer', 'studio', 'downloader', 'library'];
+const VALID_TABS = ['downloader', 'separation', 'analyzer', 'studio', 'library']; // order = sidebar order
 
 const WORKSPACE_META = {
   separation: { label: 'Separation', title: 'Vocal & Stem Separation', subtitle: 'Demucs, Roformer, TIGER-DnR & Spleeter', icon: AudioLines, accent: 'text-primary-400' },
