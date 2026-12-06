@@ -45,14 +45,11 @@ async def lifespan(app_instance: FastAPI):
         save_tasks_async, stop_cleanup_scheduler
     )
     from colorama import Fore, Style
-    from services.process_manager import kill_stale_processes, cleanup_all_children
+    from services.process_manager import cleanup_all_children
 
     print(f"\n{Fore.GREEN}{'='*60}{Style.RESET_ALL}")
     print(f"{Fore.GREEN}  DemucsPleeter Backend Starting...{Style.RESET_ALL}")
     print(f"{Fore.GREEN}{'='*60}{Style.RESET_ALL}\n")
-
-    # Kill any stale processes from previous crashes
-    kill_stale_processes()
 
     # Initialize data directory and create missing JSON files
     init_data_directory()
@@ -61,28 +58,12 @@ async def lifespan(app_instance: FastAPI):
     from modules.module_ffmpeg import download_ffmpeg
     download_ffmpeg()
 
-    # Ensure FFmpeg shared DLLs are available for torchcodec/torchaudio (used by Demucs)
-    from modules.module_ffmpeg_shared import ensure_ffmpeg_shared
-    ensure_ffmpeg_shared()
-
-    # Check for yt-dlp updates on startup
-    from modules.module_ytdlp import check_and_update_ytdlp
-    check_and_update_ytdlp()
-
-    # Detect local NVIDIA GPUs on startup so data/nvidia.json matches this machine
-    from modules.module_cuda import detect_and_save_nvidia_info
-    await asyncio.to_thread(detect_and_save_nvidia_info)
-
     # Load persisted data
     load_queue()
     load_notifications()
     load_metadata_cache()
     load_hash_cache()
     await load_tasks_async()
-
-    # Cleanup old data (blocking os.walk work, run off the event loop)
-    await asyncio.to_thread(cleanup_metadata_cache)
-    await asyncio.to_thread(cleanup_temp_files)
 
     # Start background cleanup scheduler (runs every hour)
     await start_cleanup_scheduler(interval_seconds=3600)
@@ -96,6 +77,34 @@ async def lifespan(app_instance: FastAPI):
             print(f"{Fore.YELLOW}Library warm-up skipped: {exc}{Style.RESET_ALL}")
 
     asyncio.create_task(_warm_library_cache())
+
+    # Slow checks run after the server is already answering requests, so the window opens sooner.
+    # Each runs in its own thread: torch import (GPU info), network check (yt-dlp), disk cleanup.
+    def _timed(name, fn):
+        import time as _t
+        started = _t.time()
+        try:
+            fn()
+            print(f"{Fore.CYAN}[Startup] {name} finished in {_t.time() - started:.1f}s{Style.RESET_ALL}")
+        except Exception as exc:  # a failed background check must never affect the app
+            print(f"{Fore.YELLOW}[Startup] {name} skipped: {exc}{Style.RESET_ALL}")
+
+    def _ffmpeg_shared_and_gpu():
+        from modules.module_ffmpeg_shared import ensure_ffmpeg_shared
+        from modules.module_cuda import detect_and_save_nvidia_info
+        _timed("FFmpeg shared libraries", ensure_ffmpeg_shared)
+        _timed("GPU detection", detect_and_save_nvidia_info)
+
+    def _ytdlp_check():
+        from modules.module_ytdlp import check_and_update_ytdlp
+        _timed("yt-dlp update check", check_and_update_ytdlp)
+
+    def _cleanup():
+        _timed("Old cache cleanup", cleanup_metadata_cache)
+        _timed("Temp file cleanup", cleanup_temp_files)
+
+    for _job in (_ffmpeg_shared_and_gpu, _ytdlp_check, _cleanup):
+        asyncio.create_task(asyncio.to_thread(_job))
 
     log_console("Backend started successfully", "success")
 

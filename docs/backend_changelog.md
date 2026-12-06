@@ -2,7 +2,16 @@
 
 ## [0.0.24] - 2026-12-06 🚀
 
+### [Changed]
+- Video downloads merge to MP4 (no surprise `.mkv`), and when YouTube refuses the chosen quality (HTTP 403) the download switches once to the best available instead of failing.
+- Faster start: the yt-dlp update check, FFmpeg shared-library check, GPU detection and cache cleanup now run in the background after the server is ready. The yt-dlp check time is remembered between starts (`data/ytdlp_last_check.txt`).
+- New `setup.bat` does the one-time installs; `run_app.bat` only starts the app.
+- Fixed the temp-file cleanup: it looked for scratch folders inside `backend/` instead of the project root, so `_temp` (tens of GB of leftovers) was never cleaned. It now cleans `_temp`, `spleeter_out`, `demucs_out` and `_processing_intermediates` in the project root, and never touches `uploads` (your Library files).
+- `POST /api/separation/clear-finished` empties the separation queue panel's "Recently finished" list (tasks are kept, only hidden). The list also starts empty after every app start.
+- Removed the stale-process cleanup that relied on `wmic` (gone from current Windows) and its `POST /api/diagnostics/kill-stale` endpoint.
+
 ### [Added]
+- `POST /api/yt-formats` also returns the video `description` (up to 3,000 characters); the separation queue snapshot includes `instrumental_file`. Video downloads prefer H.264 video with AAC audio.
 - `GET /api/separation/queue`, `POST /api/separation/cancel/{task_id}`, `GET /api/separation/estimate`, `GET /api/separation/stats`: queue snapshot, cooperative cancel (stops running child processes), time estimates from past runs (`data/separation_stats.json`, seeded from the library).
 - `GET /api/project/{id}/loudness`: integrated loudness (LUFS) and peak per track via ffmpeg EBU R128.
 - `POST /api/download`, `/api/queue/add`, `/api/queue/add-batch` accept `options` (`audio_format`, `embed`, `name_template`, `section`); `POST /api/download` also accepts `force` and now passes `subtitles` through. `POST /api/download/check` reports which links are already downloaded; batch add returns `skipped`.

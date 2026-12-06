@@ -84,7 +84,27 @@ def is_playlist_url(url):
     return False
 
 
-_last_ytdlp_update_check = 0
+_CHECK_STAMP = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "data", "ytdlp_last_check.txt"))
+
+
+def _read_check_stamp() -> float:
+    try:
+        with open(_CHECK_STAMP, "r", encoding="utf-8") as f:
+            return float(f.read().strip())
+    except (OSError, ValueError):
+        return 0
+
+
+def _write_check_stamp(value: float) -> None:
+    try:
+        with open(_CHECK_STAMP, "w", encoding="utf-8") as f:
+            f.write(str(value))
+    except OSError:
+        pass
+
+
+# Remembered between app starts, so a restart does not hit the network again within 6 hours
+_last_ytdlp_update_check = _read_check_stamp()
 
 def check_and_update_ytdlp(force=False):
     """
@@ -118,6 +138,7 @@ def check_and_update_ytdlp(force=False):
         # Use a timeout for the update to prevent hanging
         result = tracked_run(update_cmd, check=True, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30)
         _last_ytdlp_update_check = now
+        _write_check_stamp(now)
         
         if "Requirement already satisfied" in result.stdout:
             print(f"{Fore.GREEN}yt-dlp is up to date.{Style.RESET_ALL}")
@@ -128,6 +149,7 @@ def check_and_update_ytdlp(force=False):
         # Don't hard-fail if update check fails (e.g. offline or file locked)
         print(f"{Fore.YELLOW}yt-dlp update check bypassed: {e}{Style.RESET_ALL}")
         _last_ytdlp_update_check = now
+        _write_check_stamp(now)
         return True
 
 def download_video(url, filename=None, cookies_file=None):

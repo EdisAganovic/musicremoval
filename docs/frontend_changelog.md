@@ -11,6 +11,14 @@
 - **Library**: Original-link button on every file that has one; missing files stay listed with a Re-download button; "Missing files" and "Recently separated" filters; tags with tag filters; bulk rename with pattern and live preview; Studio projects open from the Library.
 - **Quick Jump (Ctrl+K)**: finds files and Studio projects, "Separate: file" actions and Library shortcuts.
 - **Downloader**: audio format choice (Original with no re-encoding, MP3 320, FLAC, WAV) with size estimates; title, artist, cover art (MP3) and chapters saved inside the file; optional file name pattern ({title}, {channel}, {date}, {id}); download only a part of a video (start/end, saved as its own file); a link already in your Library is flagged and skipped in the queue, with Download again; paste many links at once; preview shows channel, length, chapters and size; speed, time left and running time per download, also in the queue.
+- **Downloader**: the link box takes one link or many (one per line): Analyze lists every link with title and length, skips ones already in your Library, then "Add N to queue". Two columns on wide screens (setup on the left, queue on the right, each scrolling on its own). The preview shows the video length (also on the thumbnail) and a collapsible description. A "Download only a part" option is always visible, and a note lists supported sites (YouTube, Facebook, X, Instagram, TikTok, Pinterest and more) and what is not possible (DRM services).
+- **Downloader**: video downloads default to H.264 (AVC), which joins into MP4 without re-encoding.
+- **Separation**: finished jobs in the queue panel have Vocals and Music play buttons.
+
+### [Changed]
+- Downloader: the big paste box folds to two lines after Analyze; progress with speed, time left, running time and Cancel replaces the Download buttons while a download runs (settings lock); one "Download complete" card at the top with Play, Open in Separation, Show in Library and Download another; the clean-link note shows only for playlist/time parameters; the queue starts open with the active download first; Audio/Video choice is remembered; desktop notification when a download finishes in a background window.
+- Separation queue: "Recently finished" has a Clear button and starts empty after every app start.
+- Removed the unused old Downloader layout and its components (about 800 lines).
 
 ### [Fixed]
 - Undo history no longer records a duplicate "Edit" step.

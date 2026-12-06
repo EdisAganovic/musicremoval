@@ -53,15 +53,12 @@ import axios from 'axios';
 import { BACKEND_URL } from '../config';
 import { useAudioPlayer } from '../contexts/AudioPlayerContext';
 import { useLiveEvents } from '../contexts/LiveEventsContext';
+import { getNotifyEnabled } from '../utils/useSeparationAlerts.js';
 import { Download, Youtube, CheckCircle, AlertCircle, Video, Music, Loader2, Link, Search, List, Trash2, Play, Pause, X, AudioLines, Folder } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'react-hot-toast';
 
-import { DownloadQueueList } from './downloader/DownloadQueueList.jsx';
-import { ActiveDownloadsList } from './downloader/ActiveDownloadsList.jsx';
-import { PlaylistConfirmModal, DownloadStatusFeedback } from './downloader/DownloadFeedbackModals.jsx';
-import { VideoPreviewCard } from './downloader/VideoPreviewCard.jsx';
-import { BulkLinksPanel, DownloadOptions } from './downloader/DownloadOptions.jsx';
+import { BatchPanel, DownloadOptions, SupportedSites } from './downloader/DownloadOptions.jsx';
 import { useDownloadOptions, toApiOptions, describeVideo, formatClock, clipRange, extractLinks } from './downloader/downloadOptionsLogic.js';
 
 
@@ -77,7 +74,14 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
     const [status, setStatus] = useState(null);
     const [progress, setProgress] = useState(0);
     const [error, setError] = useState(null);
-    const [format, setFormat] = useState('video');
+    const [format, setFormat] = useState(() => (localStorage.getItem('downloader.format') === 'audio' ? 'audio' : 'video'));
+    useEffect(() => { localStorage.setItem('downloader.format', format); }, [format]);
+    const linkRef = useRef(null);
+    const notifyDone = (name) => {
+        try {
+            if (document.hidden && getNotifyEnabled()) new Notification('Download finished', { body: name });
+        } catch { /* notifications are optional */ }
+    };
     const [currentStep, setCurrentStep] = useState('Preparing download...');
     const [downloadInfo, setDownloadInfo] = useState({ speed: '', eta: '' });
 
@@ -94,7 +98,9 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
     const [subfolder, setSubfolder] = useState('');
     const [dlOptions, setDlOptions] = useDownloadOptions();
     const [existing, setExisting] = useState(null); // library entry that already came from this link
-    const [bulkText, setBulkText] = useState(null); // text for the "add many links" panel, null = closed
+    const [batchRows, setBatchRows] = useState([]); // analyzed links when several were pasted
+    const [batchBusy, setBatchBusy] = useState(false);
+    const [showDesc, setShowDesc] = useState(false);
     const [startedAt, setStartedAt] = useState(null);
     const [tick, setTick] = useState(() => Date.now());
     useEffect(() => {
@@ -119,11 +125,10 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
     const onSeparateRef = useRef(onSeparate);
     useEffect(() => { onSeparateRef.current = onSeparate; }, [onSeparate]);
     const [showQueue, setShowQueue] = useState(true);
-    const [showV2Queue, setShowV2Queue] = useState(false);
+    const [showV2Queue, setShowV2Queue] = useState(true);
     const [currentTaskId, setCurrentTaskId] = useState(null);
     const [randomDelay, setRandomDelay] = useState(true);
     const [lastCompletedFile, setLastCompletedFile] = useState(null);
-    const downloaderVersion = 'v2';
 
     const { playTrack } = useAudioPlayer();
 
@@ -216,6 +221,7 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
                     setLastCompletedFile(completedPath);
                     const fn = completedPath.split(/[\\/]/).pop();
                     toast.success(`Downloaded: ${fn}`);
+                    notifyDone(fn);
                     if (autoSeparate) {
                         onSeparateRef.current?.(completedPath);
                     }
@@ -286,6 +292,7 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
                                 setLastCompletedFile(completedPath);
                                 const fn = completedPath.split(/[\\/]/).pop();
                                 toast.success(`Downloaded: ${fn}`);
+                    notifyDone(fn);
                                 if (autoSeparate) {
                                     onSeparateRef.current?.(completedPath);
                                 }
@@ -477,10 +484,55 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
         }
     };
 
-    const handleBulkAdd = async (links) => {
+    const manyLinks = extractLinks(url);
+    const isMany = manyLinks.length > 1;
+
+    const handleAnalyzeMany = async () => {
+        const links = manyLinks;
+        setError(null);
+        setIsAnalyzing(true);
+        setBatchRows(links.map((u) => ({ url: u, state: 'loading' })));
+        const patch = (u, data) => setBatchRows((rows) => rows.map((r) => (r.url === u ? { ...r, ...data } : r)));
+        let already = {};
+        try {
+            const res = await axios.post(`${BACKEND_URL}/api/download/check`, { urls: links });
+            already = res.data?.found || {};
+        } catch { /* the queue skips duplicates anyway */ }
+        const todo = links.filter((u) => {
+            if (already[u]) {
+                patch(u, { state: 'dup', title: already[u].title });
+                return false;
+            }
+            return true;
+        });
+        let next = 0;
+        const worker = async () => {
+            while (next < todo.length) {
+                const u = todo[next++];
+                try {
+                    const res = await axios.post(`${BACKEND_URL}/api/yt-formats`, { url: u, check_playlist: true }, { timeout: 120000 });
+                    const d = res.data || {};
+                    if (d.is_playlist) {
+                        patch(u, { state: 'error', title: d.title, note: 'This is a playlist. Analyze it on its own to pick videos.' });
+                    } else {
+                        patch(u, { state: 'ok', title: d.title, thumbnail: d.thumbnail, duration: d.duration_text, uploader: d.uploader });
+                    }
+                } catch (err) {
+                    patch(u, { state: 'error', note: 'Could not open this link. Check that it is correct and from a supported site.' });
+                }
+            }
+        };
+        await Promise.all([worker(), worker(), worker()]);
+        setIsAnalyzing(false);
+    };
+
+    const handleBatchAdd = async () => {
+        const ready = batchRows.filter((r) => r.state === 'ok');
+        if (!ready.length) return;
+        setBatchBusy(true);
         try {
             const res = await axios.post(`${BACKEND_URL}/api/queue/add-batch`, {
-                videos: links.map((link) => ({ url: link, title: link })),
+                videos: ready.map((r) => ({ url: r.url, title: r.title || r.url })),
                 format,
                 format_id: null,
                 auto_separate: autoSeparate,
@@ -492,10 +544,13 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
             if (added) {
                 await axios.post(`${BACKEND_URL}/api/queue/start`).catch(() => {});
             }
-            setBulkText(null);
+            setUrl('');
+            setBatchRows([]);
             fetchQueue();
         } catch (err) {
             toast.error(err?.response?.data?.detail || 'Could not add the links.');
+        } finally {
+            setBatchBusy(false);
         }
     };
 
@@ -555,6 +610,18 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
 
     const handleUrlChange = (raw) => {
         setExisting(null);
+        if (status === 'completed') {
+            setStatus(null);
+            setLastCompletedFile(null);
+        }
+        setBatchRows([]);
+        if (extractLinks(raw).length > 1) {
+            // several links: tidy each one, keep one per line
+            const tidy = cleanLink ? raw.split(/(\s+)/).map((t) => (/^https?:\/\//i.test(t) ? cleanYouTubeUrl(t).url : t)).join('') : raw;
+            setUrl(tidy);
+            setCleanNote(null);
+            return;
+        }
         if (!cleanLink) {
             setUrl(raw);
             setCleanNote(null);
@@ -589,9 +656,9 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
                 <span className="font-semibold">Clean link automatically</span>
             </label>
             <span>(removes playlist and other extra parameters)</span>
-            {cleanNote && (
+            {cleanNote && cleanNote.some((k) => ['list', 'index', 'start_radio', 't'].includes(k)) && (
                 <span className="text-emerald-400" role="status">
-                    ✓ Removed: {cleanNote.join(', ')}
+                    ✓ Removed: {cleanNote.filter((k) => ['list', 'index', 'start_radio', 't'].includes(k)).join(', ')}
                 </span>
             )}
             {ytdlpVersion?.version && (
@@ -609,6 +676,7 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
 
     const handleAnalyze = async () => {
         if (!url) return;
+        if (isMany) return handleAnalyzeMany();
         setIsAnalyzing(true);
         setError(null);
         setVideoInfo(null);
@@ -657,7 +725,10 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
 
                 setAvailableFormats(finalFormats);
                 if (finalFormats.length > 0) {
-                    setSelectedFormatId(finalFormats[finalFormats.length - 1].format_id);
+                    // Prefer H.264 (AVC): it joins into an MP4 without re-encoding
+                    const avc = finalFormats.filter((f) => /^avc/i.test(f.vcodec || ''));
+                    const pick = format === 'video' && avc.length ? avc[avc.length - 1] : finalFormats[finalFormats.length - 1];
+                    setSelectedFormatId(pick.format_id);
                 }
                 // Already downloaded before? Tell the user right away
                 axios.post(`${BACKEND_URL}/api/download/check`, { urls: [url] })
@@ -857,257 +928,63 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
         } catch (err) { }
     };
 
-    if (downloaderVersion === 'v2') {
-        const isWorking = isAnalyzing || status === 'processing';
-        const pendingCount = queue.filter(item => item.status === 'pending').length;
+    const isWorking = isAnalyzing || status === 'processing';
+    const pendingCount = queue.filter(item => item.status === 'pending').length;
 
-        return (
-            <div className="space-y-3 max-w-5xl mx-auto pb-40">
-                <section className="rounded-2xl border border-white/10 bg-dark-900/60 p-3 shadow-xl">
-                    <div className="flex gap-2 rounded-xl bg-dark-800 p-1">
-                        <div className="flex items-center pl-3 text-gray-400"><Link className="h-4 w-4" /></div>
-                        <input value={url} onChange={(e) => handleUrlChange(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && url && !isAnalyzing && handleAnalyze()} onPaste={(e) => { const pasted = e.clipboardData?.getData('text') || ''; if (extractLinks(pasted).length > 1) { e.preventDefault(); setBulkText(pasted); } }} placeholder="Paste a YouTube or supported video link" className="min-w-0 flex-1 bg-transparent px-2 py-2 text-sm text-white outline-none placeholder:text-gray-600" />
-                        <button onClick={handleAnalyze} disabled={!url || isAnalyzing} className="flex items-center gap-2 rounded-lg bg-primary-600 px-4 py-2 text-xs font-black text-white disabled:opacity-40">{isAnalyzing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}{isAnalyzing ? 'Analyzing' : 'Analyze'}</button>
-                    </div>
-                {cleanLinkRow}
-                <button onClick={() => setBulkText('')} className="mt-2 text-xs font-bold text-gray-400 hover:text-white">Paste many links…</button>
-                </section>
+    const resetForNext = () => {
+        setUrl('');
+        setVideoInfo(null);
+        setAvailableFormats([]);
+        setIsPlaylist(false);
+        setPlaylistVideos([]);
+        setSelectedPlaylistVideos([]);
+        setStatus(null);
+        setProgress(0);
+        setLastCompletedFile(null);
+        setError(null);
+        setExisting(null);
+        setCleanNote(null);
+        setTimeout(() => linkRef.current?.focus(), 0);
+    };
 
-                {bulkText !== null && <BulkLinksPanel initialText={bulkText} onClose={() => setBulkText(null)} onAdd={handleBulkAdd} />}
-
-                {error && <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200"><AlertCircle className="mr-2 inline h-4 w-4" />{error}</div>}
-
-                <div>
-                    <section className="rounded-2xl border border-white/10 bg-dark-900/60 p-4 shadow-xl">
-                        <p className="mb-3 text-[10px] font-black uppercase tracking-widest text-gray-500">Download setup</p>
-                        {videoInfo ? <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-stretch"><div className="flex min-w-0 flex-1 gap-3 rounded-xl bg-dark-800/70 p-3">{videoInfo.thumbnail && <img src={videoInfo.thumbnail} alt="" className="h-14 w-20 shrink-0 rounded-lg object-cover" />}<div className="min-w-0"><p className="truncate text-sm font-bold text-white">{videoInfo.title}</p><p className="mt-1 text-xs text-gray-500">{isPlaylist ? `${playlistVideos.length} videos in playlist` : (describeVideo(videoInfo, format, dlOptions, availableFormats.find((f) => f.format_id === selectedFormatId)) || 'Ready to download')}</p></div></div><div className="grid shrink-0 grid-cols-2 gap-1 rounded-xl bg-dark-800 p-1 sm:w-52 sm:grid-cols-1"><button onClick={() => setFormat('audio')} className={`rounded-lg px-3 py-2 text-xs font-bold ${format === 'audio' ? 'bg-primary-600 text-white' : 'text-gray-400 hover:text-white'}`}><Music className="mr-1 inline h-4 w-4" />Audio</button><button onClick={() => setFormat('video')} className={`rounded-lg px-3 py-2 text-xs font-bold ${format === 'video' ? 'bg-primary-600 text-white' : 'text-gray-400 hover:text-white'}`}><Video className="mr-1 inline h-4 w-4" />MP4 Video</button></div></div> : <div className="mb-4 rounded-xl border border-dashed border-white/10 p-5 text-center text-xs text-gray-500">Analyze a link to see its title and download choices.</div>}
-                        <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto]">{format === 'audio' ? <p className="rounded-lg bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">{{ original: 'Best available audio, kept exactly as published (no re-encoding).', mp3: 'Best available audio, converted to MP3 (320 kbps).', flac: 'Best available audio, converted to lossless FLAC.', wav: 'Best available audio, converted to uncompressed WAV.' }[dlOptions.audioFormat]}</p> : <select value={selectedFormatId} onChange={(e) => setSelectedFormatId(e.target.value)} className="w-full rounded-lg border border-white/10 bg-dark-800 px-3 py-2 text-xs text-white outline-none">{availableFormats.map((item, index) => <option key={`${item.format_id}-${index}`} value={item.format_id}>{item.label}</option>)}</select>}<label className="flex items-center gap-2 rounded-lg bg-dark-800 px-3 py-2 text-xs text-gray-300"><input type="checkbox" checked={autoSeparate} onChange={(e) => setAutoSeparate(e.target.checked)} className="accent-primary-500" />Send to Separation</label></div>
-                        {!isPlaylist && <DownloadOptions format={format} opts={dlOptions} setOpts={setDlOptions} videoInfo={videoInfo} />}
-                        {existing && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100"><span>You already downloaded this: <strong className="font-bold">{existing.title}</strong></span><span className="flex gap-2"><button onClick={() => { window.location.hash = '#/library'; }} className="rounded-lg border border-white/15 px-3 py-1.5 font-bold hover:bg-white/10">Show in Library</button><button onClick={() => handleDownload(true)} className="rounded-lg bg-amber-600/80 px-3 py-1.5 font-bold text-white hover:bg-amber-500">Download again</button></span></div>}
-                        <div className="mt-3 grid gap-2 border-t border-white/5 pt-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]"><input value={subfolder} onChange={(e) => setSubfolder(e.target.value)} placeholder="Optional download subfolder" className="min-w-0 rounded-lg border border-white/10 bg-dark-800 px-3 py-2 text-xs text-white outline-none" /><button onClick={() => handleDownload()} disabled={!url || isWorking || (isPlaylist && selectedPlaylistVideos.length === 0)} className="flex items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-gradient-to-r from-red-600 to-primary-600 px-4 py-2 text-sm font-black text-white shadow-lg shadow-red-500/15 transition hover:brightness-110 disabled:opacity-40">{isWorking ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}{isWorking ? 'Downloading…' : isPlaylist ? `Download ${selectedPlaylistVideos.length} videos` : 'Download now'}</button><button onClick={handleAddToQueue} disabled={!url || isWorking} className="flex items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-white/10 bg-dark-800 px-4 py-2 text-sm font-bold text-gray-200 transition hover:border-primary-500/40 hover:bg-dark-700 hover:text-white disabled:opacity-40"><List className="h-4 w-4" />Add to queue</button></div>
-                        {(status === 'processing' || status === 'completed') && <div className="mt-3 rounded-xl bg-dark-800 p-3"><div className="mb-2 flex justify-between text-xs text-gray-400"><span>{currentStep}</span><span>{Math.round(progress)}%</span></div><div className="h-2 overflow-hidden rounded-full bg-dark-700"><div className="h-full bg-gradient-to-r from-primary-500 to-emerald-400" style={{ width: `${progress}%` }} /></div>{status === 'processing' && <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-gray-400">{downloadInfo.speed && downloadInfo.speed !== 'N/A' && <span>Speed {downloadInfo.speed}</span>}{downloadInfo.eta && downloadInfo.eta !== 'N/A' && <span>Left {downloadInfo.eta}</span>}{startedAt && <span>Running {formatClock((tick - startedAt) / 1000)}</span>}</div>}</div>}
-                    </section>
-                </div>
-
-                {status === 'completed' && lastCompletedFile && <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/25 bg-emerald-500/10 p-4"><div><p className="font-bold text-white">Download complete</p><p className="max-w-md truncate text-xs text-emerald-300">{lastCompletedFile.split(/[\\/]/).pop()}</p></div><div className="flex gap-2"><button onClick={() => playTrack({ url: `${BACKEND_URL}/api/media/stream?path=${encodeURIComponent(lastCompletedFile)}`, title: lastCompletedFile.split(/[\\/]/).pop(), path: lastCompletedFile, type: 'audio', badge: 'DOWNLOAD' })} className="rounded-lg bg-emerald-500 px-3 py-2 text-xs font-black text-dark-950">Play</button><button onClick={() => onSeparate?.(lastCompletedFile)} className="rounded-lg bg-primary-600 px-3 py-2 text-xs font-bold text-white">Open in Separation</button></div></div>}
-
-                <section className="rounded-2xl border border-white/10 bg-dark-900/60 shadow-xl"><div className="flex flex-wrap items-center justify-between gap-2 p-3"><div><p className="font-bold text-white">Queue</p><p className="text-xs text-gray-500">{queue.length} items · {queueProcessing ? 'Processing' : `${pendingCount} pending`}</p></div><div className="flex flex-wrap gap-2"><button onClick={handleClearQueue} disabled={!queue.length} className="rounded-lg bg-dark-800 px-3 py-2 text-xs font-bold text-gray-300 hover:text-white disabled:opacity-40">Clear completed</button><button onClick={queueProcessing ? handleStopQueue : handleStartQueue} disabled={!queueProcessing && !pendingCount} className="rounded-lg bg-dark-800 px-3 py-2 text-xs font-bold text-gray-300 disabled:opacity-40">{queueProcessing ? 'Pause' : 'Start'}</button><button onClick={() => setShowV2Queue(!showV2Queue)} className="rounded-lg bg-dark-800 px-3 py-2 text-xs font-bold text-gray-300">{showV2Queue ? 'Hide items' : 'View items'}</button></div></div>{showV2Queue && <div className="border-t border-white/5">{queue.map((item, index) => <div key={item.queue_id || index} className="flex items-center justify-between gap-3 border-b border-white/5 px-4 py-2.5 last:border-b-0"><div className="min-w-0"><p className="truncate text-xs font-medium text-white">{item.title || item.url}</p>{(() => { const live = item.status === 'downloading' ? activeDownloads.find((d) => d.task_id === item.task_id) : null; return <><p className="text-[10px] text-gray-500">{item.format_type} · {item.status}{live ? ` · ${Math.round(live.progress || 0)}%${live.download_info?.speed && live.download_info.speed !== 'N/A' ? ` · ${live.download_info.speed}` : ''}${live.download_info?.eta && live.download_info.eta !== 'N/A' ? ` · ${live.download_info.eta} left` : ''}` : ''}</p>{live && /try|problem|retry/i.test(live.current_step || '') && <p className="text-[10px] text-amber-300">{live.current_step}</p>}{live && <div className="mt-1 h-1 w-40 overflow-hidden rounded-full bg-dark-700"><div className="h-full bg-gradient-to-r from-primary-500 to-emerald-400" style={{ width: `${live.progress || 0}%` }} /></div>}</>; })()}</div>{item.status === 'pending' && <button onClick={() => handleRemoveFromQueue(item.queue_id)} className="text-xs text-red-400">Remove</button>}</div>)}</div>}</section>
-            </div>
-        );
-    }
+    // After a link is analyzed (or a download runs) the big paste box folds down to two lines
+    const compact = isMany ? batchRows.length > 0 : (!!videoInfo || status === 'processing' || status === 'completed');
 
     return (
-        <div className="space-y-6 max-w-3xl mx-auto">
-            {/* Input & Form */}
-            <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="space-y-6"
-            >
-                <div className="relative group">
-                    <div className="absolute -inset-1 bg-gradient-to-r from-red-600 to-primary-600 rounded-xl blur opacity-25 group-hover:opacity-60 transition duration-500"></div>
-                    <div className="relative flex items-center bg-dark-900 rounded-xl overflow-hidden border border-white/10 shadow-xl">
-                        <div className="pl-4 pr-3 text-gray-400">
-                            <Link className="w-5 h-5" />
-                        </div>
-                        <input
-                            type="text"
-                            value={url}
-                            onChange={(e) => handleUrlChange(e.target.value)}
-                            onKeyDown={(e) => { if (e.key === 'Enter' && url && !isAnalyzing) handleAnalyze(); }}
-                            placeholder="Paste URL here... (YouTube, Facebook, Instagram, TikTok, etc.)"
-                            className="w-full bg-transparent text-white py-5 pr-4 border-none focus:ring-0 placeholder-gray-600 text-lg font-medium"
-                        />
-                        <button
-                            onClick={handleAnalyze}
-                            disabled={!url || isAnalyzing}
-                            title={!url ? "Please enter a URL first" : isAnalyzing ? "Analyzing..." : "Analyze video/playlist"}
-                            className={`mr-3 px-6 py-2.5 rounded-lg flex items-center space-x-2 font-bold text-sm transition-all min-w-[140px] ${!url
-                                ? 'bg-dark-800 text-gray-600'
-                                : isAnalyzing
-                                    ? 'bg-primary-400/15 text-primary-400 border border-primary-400/30'
-                                    : 'bg-white/5 hover:bg-white/10 text-white border border-white/10'
-                                }`}
-                        >
-                            {isAnalyzing ? (
-                                <>
-                                    <Loader2 className="w-5 h-5 animate-spin text-primary-400 flex-shrink-0" />
-                                    <span>Analyzing...</span>
-                                </>
-                            ) : (
-                                <>
-                                    <Search className="w-4 h-4" />
-                                    <span>Analyze</span>
-                                </>
-                            )}
-                        </button>
-                    </div>
-                    {cleanLinkRow}
+        <div className="mx-auto grid max-w-7xl gap-3 pb-40 xl:h-[calc(100vh-10.5rem)] xl:grid-cols-[minmax(0,1fr)_22rem] xl:pb-0">
+            <div className="flex min-w-0 flex-col gap-3 xl:min-h-0 xl:overflow-y-auto xl:pr-1">
+            {status === 'completed' && lastCompletedFile && <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/25 bg-emerald-500/10 p-4"><div className="min-w-0"><p className="flex items-center gap-2 font-bold text-white"><CheckCircle className="h-4 w-4 text-emerald-400" />Download complete</p><p className="max-w-md truncate text-xs text-emerald-300" title={lastCompletedFile}>{lastCompletedFile.split(/[\\/]/).pop()}</p></div><div className="flex flex-wrap gap-2"><button onClick={() => playTrack({ url: `${BACKEND_URL}/api/media/stream?path=${encodeURIComponent(lastCompletedFile)}`, title: lastCompletedFile.split(/[\\/]/).pop(), path: lastCompletedFile, type: 'audio', badge: 'DOWNLOAD' })} className="rounded-lg bg-emerald-500 px-3 py-2 text-xs font-black text-dark-950">Play</button><button onClick={() => onSeparate?.(lastCompletedFile)} className="rounded-lg bg-primary-600 px-3 py-2 text-xs font-bold text-white">Open in Separation</button><button onClick={() => { window.location.hash = '#/library'; }} className="rounded-lg border border-white/15 px-3 py-2 text-xs font-bold text-gray-200 hover:bg-white/10">Show in Library</button><button onClick={resetForNext} className="rounded-lg border border-white/15 px-3 py-2 text-xs font-bold text-gray-200 hover:bg-white/10">Download another</button></div></div>}
+            <section className={`flex flex-col rounded-2xl border border-white/10 bg-dark-900/60 p-3 shadow-xl ${compact ? '' : 'flex-1 min-h-[45vh]'}`}>
+                <div className="flex flex-1 gap-2 rounded-xl bg-dark-800 p-1">
+                    <div className="flex items-start pl-3 pt-3 text-gray-400"><Link className="h-4 w-4" /></div>
+                    <textarea ref={linkRef} value={url} onChange={(e) => handleUrlChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && url && !isAnalyzing) { e.preventDefault(); handleAnalyze(); } }} rows={compact ? 2 : 5} aria-label="Links to download" placeholder={"Paste a link, or many links (one per line)\nYouTube, Facebook, X, Instagram, TikTok, Pinterest..."} className={`${compact ? 'min-h-[3rem]' : 'min-h-[7.5rem]'} min-w-0 flex-1 resize-none bg-transparent px-2 py-2 text-sm leading-snug text-white outline-none placeholder:text-gray-600`} />
+                    <button onClick={handleAnalyze} disabled={!url || isAnalyzing} className="flex items-center gap-2 self-start rounded-lg bg-primary-600 px-4 py-2 text-xs font-black text-white disabled:opacity-40">{isAnalyzing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}{isAnalyzing ? 'Analyzing' : isMany ? `Analyze ${manyLinks.length} links` : 'Analyze'}</button>
                 </div>
+            {cleanLinkRow}
+            {!compact && <SupportedSites />}
+            </section>
 
-                {/* Video Preview Info */}
-                <VideoPreviewCard
-                    videoInfo={videoInfo}
-                    isPlaylist={isPlaylist}
-                    playlistVideos={playlistVideos}
-                    selectedPlaylistVideos={selectedPlaylistVideos}
-                    setSelectedPlaylistVideos={setSelectedPlaylistVideos}
-                    format={format}
-                    selectedFormatId={selectedFormatId}
-                    setSelectedFormatId={setSelectedFormatId}
-                    availableFormats={availableFormats}
-                    rememberFormat={rememberFormat}
-                    setRememberFormat={setRememberFormat}
-                    lastVideoId={lastVideoId}
-                    url={url}
-                    subfolder={subfolder}
-                    setSubfolder={setSubfolder}
-                />
+            {isMany && batchRows.length > 0 && <BatchPanel rows={batchRows} format={format} setFormat={setFormat} opts={dlOptions} setOpts={setDlOptions} onRemove={(u) => { setBatchRows((rows) => rows.filter((r) => r.url !== u)); setUrl((text) => text.split(/\s+/).filter((t) => t && t !== u).join('\n')); }} onAdd={handleBatchAdd} busy={batchBusy} analyzing={isAnalyzing} />}
 
-                {/* Format Selector - Toggle Style */}
-                <div className="flex justify-center p-1 bg-dark-900/50 rounded-xl w-fit mx-auto border border-white/5 backdrop-blur-sm">
-                    {['audio', 'video'].map((f) => (
-                        <button
-                            key={f}
-                            onClick={() => setFormat(f)}
-                            className={`flex items-center space-x-2 px-8 py-3 rounded-lg text-sm font-bold transition-all duration-300 relative ${format === f
-                                ? 'text-white shadow-lg'
-                                : 'text-gray-500 hover:text-gray-300'
-                                }`}
-                        >
-                            {format === f && (
-                                <motion.div
-                                    layoutId="format-bg"
-                                    className="absolute inset-0 bg-dark-700/80 rounded-lg border border-white/5 shadow-sm"
-                                    transition={{ type: "spring", bounce: 0.2, duration: 0.6 }}
-                                />
-                            )}
-                            <span className="relative z-10 flex items-center space-x-2">
-                                {f === 'audio' ? <Music className="w-4 h-4" /> : <Video className="w-4 h-4" />}
-                                <span className="capitalize">{f === 'audio' ? 'MP3 Audio' : 'MP4 Video'}</span>
-                            </span>
-                        </button>
-                    ))}
-                </div>
+            {error && <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200"><AlertCircle className="mr-2 inline h-4 w-4" />{error}</div>}
 
-                {/* Action Buttons */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <button
-                        type="button"
-                        onClick={handleAddToQueue}
-                        disabled={!url || isAnalyzing}
-                        title={!url ? "Please enter a URL first" : isAnalyzing ? "Analyzing..." : "Add to download queue"}
-                        className={`py-4 rounded-2xl font-bold text-lg shadow-xl flex items-center justify-center space-x-2 transition-all duration-150 transform hover:scale-[1.02] active:scale-[0.98] overflow-hidden relative group border border-white/10 cursor-pointer
-                            ${!url || isAnalyzing
-                                ? 'bg-dark-800 text-gray-600 cursor-not-allowed hover:scale-100 active:scale-100'
-                                : 'bg-dark-800 hover:bg-dark-700 text-white'
-                            }`}
-                    >
-                        <List className="w-5 h-5 group-hover:rotate-12 transition-transform" />
-                        <span>Add to Queue</span>
-                    </button>
+            {!isMany && <div>
+                <section className="rounded-2xl border border-white/10 bg-dark-900/60 p-4 shadow-xl">
+                    <p className="mb-3 text-[10px] font-black uppercase tracking-widest text-gray-500">Download setup</p>
+                    <fieldset disabled={isWorking} className="m-0 min-w-0 border-0 p-0 disabled:opacity-60">{videoInfo ? <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-stretch"><div className="flex min-w-0 flex-1 gap-3 rounded-xl bg-dark-800/70 p-3">{videoInfo.thumbnail && <div className="relative h-20 w-36 shrink-0"><img src={videoInfo.thumbnail} alt="" className="h-full w-full rounded-lg object-cover" />{videoInfo.duration_text && <span className="absolute bottom-1 right-1 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[11px] font-bold text-white">{videoInfo.duration_text}</span>}</div>}<div className="min-w-0"><p className="line-clamp-2 text-sm font-bold text-white">{videoInfo.title}</p>{!isPlaylist && videoInfo.duration_text && <p className="mt-1.5 text-sm text-primary-100"><span className="text-gray-500">Length </span><span className="font-mono font-bold">{videoInfo.duration_text}</span></p>}<p className="mt-1.5 text-xs text-gray-500">{isPlaylist ? `${playlistVideos.length} videos in playlist` : (describeVideo({ ...videoInfo, uploader: '', chapter_count: 0, duration_text: '' }, format, dlOptions, availableFormats.find((f) => f.format_id === selectedFormatId)) || 'Ready to download')}</p>{!isPlaylist && videoInfo.description && <div className="mt-2"><p className={`whitespace-pre-line break-words text-xs leading-relaxed text-gray-400 ${showDesc ? 'max-h-48 overflow-y-auto' : 'line-clamp-2'}`}>{videoInfo.description}</p><button type="button" onClick={() => setShowDesc((v) => !v)} className="mt-1 text-[11px] font-bold text-gray-400 hover:text-white cursor-pointer">{showDesc ? 'Show less' : 'Show description'}</button></div>}</div></div><div className="grid shrink-0 grid-cols-2 gap-1 rounded-xl bg-dark-800 p-1 sm:w-52 sm:grid-cols-1"><button onClick={() => setFormat('audio')} className={`rounded-lg px-3 py-2 text-xs font-bold ${format === 'audio' ? 'bg-primary-600 text-white' : 'text-gray-400 hover:text-white'}`}><Music className="mr-1 inline h-4 w-4" />Audio</button><button onClick={() => setFormat('video')} className={`rounded-lg px-3 py-2 text-xs font-bold ${format === 'video' ? 'bg-primary-600 text-white' : 'text-gray-400 hover:text-white'}`}><Video className="mr-1 inline h-4 w-4" />MP4 Video</button></div></div> : <div className="mb-4 rounded-xl border border-dashed border-white/10 p-5 text-center text-xs text-gray-500">Analyze a link to see its title and download choices.</div>}
+                    <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto]">{format === 'audio' ? <p className="rounded-lg bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">{{ original: 'Best available audio, kept exactly as published (no re-encoding).', mp3: 'Best available audio, converted to MP3 (320 kbps).', flac: 'Best available audio, converted to lossless FLAC.', wav: 'Best available audio, converted to uncompressed WAV.' }[dlOptions.audioFormat]}</p> : <select value={selectedFormatId} onChange={(e) => setSelectedFormatId(e.target.value)} className="w-full rounded-lg border border-white/10 bg-dark-800 px-3 py-2 text-xs text-white outline-none">{availableFormats.map((item, index) => <option key={`${item.format_id}-${index}`} value={item.format_id}>{item.label}</option>)}</select>}<label className="flex items-center gap-2 rounded-lg bg-dark-800 px-3 py-2 text-xs text-gray-300"><input type="checkbox" checked={autoSeparate} onChange={(e) => setAutoSeparate(e.target.checked)} className="accent-primary-500" />Send to Separation</label></div>
+                    {!isPlaylist && <DownloadOptions format={format} opts={dlOptions} setOpts={setDlOptions} videoInfo={videoInfo} />}
+                    {existing && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100"><span>You already downloaded this: <strong className="font-bold">{existing.title}</strong></span><span className="flex gap-2"><button onClick={() => { window.location.hash = '#/library'; }} className="rounded-lg border border-white/15 px-3 py-1.5 font-bold hover:bg-white/10">Show in Library</button><button onClick={() => handleDownload(true)} className="rounded-lg bg-amber-600/80 px-3 py-1.5 font-bold text-white hover:bg-amber-500">Download again</button></span></div>}
+                </fieldset>
+                    {status === 'processing' ? <div className="mt-3 rounded-xl border border-primary-500/30 bg-primary-500/5 p-3"><div className="flex items-center justify-between gap-3"><p className="min-w-0 truncate text-sm font-bold text-white">{currentStep || 'Downloading…'}</p><button onClick={() => handleCancelDownload()} className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-red-500/30 bg-red-600/15 px-3 text-xs font-bold text-red-300 hover:bg-red-600/30"><X className="h-3.5 w-3.5" />Cancel</button></div><div className="mt-2 h-2.5 overflow-hidden rounded-full bg-dark-700"><div className="h-full bg-gradient-to-r from-primary-500 to-emerald-400 transition-all" style={{ width: `${progress}%` }} /></div><div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-4 font-mono text-[11px] text-gray-400"><span>{Math.round(progress)}%</span><span className="flex flex-wrap gap-x-4">{downloadInfo.speed && downloadInfo.speed !== 'N/A' && <span>Speed {downloadInfo.speed}</span>}{downloadInfo.eta && downloadInfo.eta !== 'N/A' && <span>Left {downloadInfo.eta}</span>}{startedAt && <span>Running {formatClock((tick - startedAt) / 1000)}</span>}</span></div></div> : <div className="mt-3 grid gap-2 border-t border-white/5 pt-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]"><input value={subfolder} onChange={(e) => setSubfolder(e.target.value)} placeholder="Optional download subfolder" className="min-w-0 rounded-lg border border-white/10 bg-dark-800 px-3 py-2 text-xs text-white outline-none" /><button onClick={() => handleDownload()} disabled={!url || isWorking || (isPlaylist && selectedPlaylistVideos.length === 0)} className="flex items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-gradient-to-r from-red-600 to-primary-600 px-4 py-2 text-sm font-black text-white shadow-lg shadow-red-500/15 transition hover:brightness-110 disabled:opacity-40">{isWorking ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}{isWorking ? 'Downloading…' : isPlaylist ? `Download ${selectedPlaylistVideos.length} videos` : 'Download now'}</button><button onClick={handleAddToQueue} disabled={!url || isWorking} className="flex items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-white/10 bg-dark-800 px-4 py-2 text-sm font-bold text-gray-200 transition hover:border-primary-500/40 hover:bg-dark-700 hover:text-white disabled:opacity-40"><List className="h-4 w-4" />Add to queue</button></div>}
+                    </section>
+            </div>}
 
-                    <button
-                        type="button"
-                        onClick={handleDownload}
-                        disabled={!url || (isPlaylist ? selectedPlaylistVideos.length === 0 : status === 'processing') || isAnalyzing}
-                        title={
-                            !url ? "Please enter a URL first" :
-                                isPlaylist && selectedPlaylistVideos.length === 0 ? "Select at least one video" :
-                                    status === 'processing' && !isPlaylist ? "Download in progress..." :
-                                        isAnalyzing ? "Analyzing..." :
-                                            "Start download"
-                        }
-                        className={`py-4 rounded-2xl font-bold text-lg shadow-2xl flex items-center justify-center space-x-2 transition-all duration-150 transform hover:scale-[1.02] active:scale-[0.98] overflow-hidden relative group cursor-pointer
-                            ${!url || (isPlaylist ? selectedPlaylistVideos.length === 0 : status === 'processing') || isAnalyzing
-                                ? 'bg-dark-800 text-gray-600 cursor-not-allowed border border-white/5 hover:scale-100 active:scale-100'
-                                : 'bg-gradient-to-tr from-red-600 to-red-500 text-white shadow-red-600/30 hover:shadow-red-600/50 hover:brightness-110'
-                            }`}
-                    >
-                        <div className="relative z-10 flex items-center space-x-2 pointer-events-none">
-                            {status === 'processing' && !isPlaylist ? (
-                                <>
-                                    <Loader2 className="w-5 h-5 animate-spin flex-shrink-0" />
-                                    <span>Downloading...</span>
-                                </>
-                            ) : isPlaylist ? (
-                                <>
-                                    <Download className="w-5 h-5 group-hover:animate-bounce" />
-                                    <span>Download {selectedPlaylistVideos.length} Video{selectedPlaylistVideos.length !== 1 ? 's' : ''}</span>
-                                </>
-                            ) : (
-                                <>
-                                    <Download className="w-5 h-5 group-hover:animate-bounce" />
-                                    <span>Download Now</span>
-                                </>
-                            )}
-                        </div>
-                    </button>
-                </div>
-            </motion.div>
+            </div>
 
-            {/* Error Toast */}
-            <AnimatePresence>
-                {error && (
-                    <motion.div
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        className="bg-red-500/10 border border-red-500/20 text-red-200 p-4 rounded-xl flex items-center justify-center space-x-3 backdrop-blur-md"
-                    >
-                        <AlertCircle className="w-5 h-5 flex-shrink-0 text-red-400" />
-                        <span className="font-semibold">{error}</span>
-                    </motion.div>
-                )}
-            </AnimatePresence>
-
-            {/* Current Download Progress & Active Downloads */}
-            <ActiveDownloadsList
-                taskId={taskId}
-                downloadingTitle={downloadingTitle}
-                progress={progress}
-                currentStep={currentStep}
-                downloadInfo={downloadInfo}
-                handleCancelDownload={handleCancelDownload}
-                activeDownloads={activeDownloads}
-                handleCancelAll={handleCancelAll}
-            />
-
-            {/* Playlist Confirmation Modal */}
-            <PlaylistConfirmModal
-                isActive={isActive}
-                showPlaylistConfirm={showPlaylistConfirm}
-                playlistConfirmData={playlistConfirmData}
-                setShowPlaylistConfirm={setShowPlaylistConfirm}
-                handleConfirmPlaylistDownload={handleConfirmPlaylistDownload}
-            />
-
-            {/* Status Feedback (Toast style) */}
-            <DownloadStatusFeedback
-                status={status}
-                downloadingTitle={downloadingTitle}
-                lastCompletedFile={lastCompletedFile}
-                playTrack={playTrack}
-                onSeparate={onSeparate}
-                setStatus={setStatus}
-            />
-
-            {/* Queue Section */}
-            <DownloadQueueList
-                queue={queue}
-                queueProcessing={queueProcessing}
-                showQueue={showQueue}
-                setShowQueue={setShowQueue}
-                autoSeparate={autoSeparate}
-                setAutoSeparate={setAutoSeparate}
-                randomDelay={randomDelay}
-                handleToggleRandomDelay={handleToggleRandomDelay}
-                handleStopQueue={handleStopQueue}
-                handleStartQueue={handleStartQueue}
-                handleClearQueue={handleClearQueue}
-                handleRemoveFromQueue={handleRemoveFromQueue}
-                getQueueFolder={getQueueFolder}
-                onSeparate={onSeparate}
-            />
+            <aside className="flex min-w-0 flex-col xl:min-h-0" aria-label="Download queue">
+            <section className="flex min-h-0 flex-col rounded-2xl border border-white/10 bg-dark-900/60 shadow-xl"><div className="flex flex-wrap items-center justify-between gap-2 p-3"><div><p className="font-bold text-white">Queue</p><p className="text-xs text-gray-500">{queue.length} items · {queueProcessing ? 'Processing' : `${pendingCount} pending`}</p></div><div className="flex flex-wrap gap-2"><button onClick={handleClearQueue} disabled={!queue.length} className="rounded-lg bg-dark-800 px-3 py-2 text-xs font-bold text-gray-300 hover:text-white disabled:opacity-40">Clear completed</button><button onClick={queueProcessing ? handleStopQueue : handleStartQueue} disabled={!queueProcessing && !pendingCount} className="rounded-lg bg-dark-800 px-3 py-2 text-xs font-bold text-gray-300 disabled:opacity-40">{queueProcessing ? 'Pause' : 'Start'}</button><button onClick={() => setShowV2Queue(!showV2Queue)} className="rounded-lg bg-dark-800 px-3 py-2 text-xs font-bold text-gray-300">{showV2Queue ? 'Hide items' : 'View items'}</button></div></div>{showV2Queue && <div className="max-h-96 min-h-0 flex-1 overflow-y-auto border-t border-white/5 xl:max-h-none">{[...queue].sort((a, b) => (b.status === 'downloading') - (a.status === 'downloading')).map((item, index) => <div key={item.queue_id || index} className="flex items-center justify-between gap-3 border-b border-white/5 px-4 py-2.5 last:border-b-0"><div className="min-w-0"><p className="truncate text-xs font-medium text-white">{item.title || item.url}</p>{(() => { const live = item.status === 'downloading' ? activeDownloads.find((d) => d.task_id === item.task_id) : null; return <><p className="text-[10px] text-gray-500">{item.format_type} · {item.status}{live ? ` · ${Math.round(live.progress || 0)}%${live.download_info?.speed && live.download_info.speed !== 'N/A' ? ` · ${live.download_info.speed}` : ''}${live.download_info?.eta && live.download_info.eta !== 'N/A' ? ` · ${live.download_info.eta} left` : ''}` : ''}</p>{live && /try|problem|retry/i.test(live.current_step || '') && <p className="text-[10px] text-amber-300">{live.current_step}</p>}{live && <div className="mt-1 h-1 w-40 overflow-hidden rounded-full bg-dark-700"><div className="h-full bg-gradient-to-r from-primary-500 to-emerald-400" style={{ width: `${live.progress || 0}%` }} /></div>}</>; })()}</div>{item.status === 'pending' && <button onClick={() => handleRemoveFromQueue(item.queue_id)} className="text-xs text-red-400">Remove</button>}</div>)}</div>}</section>
+            </aside>
         </div>
     );
 };

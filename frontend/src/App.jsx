@@ -396,7 +396,7 @@ function AppContent() {
 
   const getTabPanelProps = (tab) => ({
     'aria-hidden': activeTab !== tab,
-    inert: activeTab !== tab ? '' : undefined,
+    inert: activeTab !== tab,
     style: {
       display: activeTab === tab ? 'block' : 'none',
       pointerEvents: activeTab === tab ? 'auto' : 'none'

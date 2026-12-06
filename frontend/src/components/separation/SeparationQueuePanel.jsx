@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, XCircle, Ban, Loader2, X, Clock, Sliders, FolderOpen, Bell, BellOff } from "lucide-react";
+import { CheckCircle2, XCircle, Ban, Loader2, X, Clock, Sliders, FolderOpen, Bell, BellOff, Play, Trash2 } from "lucide-react";
 import toast from "react-hot-toast";
 import { separationAPI } from "../../api/index.js";
 import { formatSpan, formatClock, MODEL_LABELS } from "./separationFormat.js";
 import { getNotifyEnabled, setNotifyEnabled, notificationsSupported } from "../../utils/useSeparationAlerts.js";
+import { useAudioPlayer } from "../../contexts/AudioPlayerContext";
+import { BACKEND_URL } from "../../config";
 
 const POLL_MS = 2000;
 
@@ -13,6 +15,7 @@ export const SeparationQueuePanel = ({ onSendToStudio, onSeparateAgain }) => {
   const [now, setNow] = useState(() => Date.now() / 1000);
   const [cancelling, setCancelling] = useState({});
   const [notifyOn, setNotifyOn] = useState(getNotifyEnabled);
+  const { playTrack, currentTrack, isPlaying } = useAudioPlayer();
 
   const load = useCallback(async () => {
     try {
@@ -43,6 +46,15 @@ export const SeparationQueuePanel = ({ onSendToStudio, onSeparateAgain }) => {
       toast.error("Could not cancel this job");
     } finally {
       setCancelling((c) => ({ ...c, [job.task_id]: false }));
+    }
+  };
+
+  const clearFinished = async () => {
+    try {
+      await separationAPI.clearFinished();
+      await load();
+    } catch {
+      toast.error("Could not clear the list");
     }
   };
 
@@ -158,7 +170,17 @@ export const SeparationQueuePanel = ({ onSendToStudio, onSeparateAgain }) => {
 
       {recent.length > 0 && (
         <div className="mt-3">
-          <p className="mb-1.5 text-[10px] font-black uppercase tracking-widest text-gray-600">Recently finished</p>
+          <div className="mb-1.5 flex items-center justify-between">
+            <p className="text-[10px] font-black uppercase tracking-widest text-gray-600">Recently finished</p>
+            <button
+              type="button"
+              onClick={clearFinished}
+              className="flex h-6 items-center gap-1 rounded-md px-2 text-[11px] font-bold text-gray-400 hover:bg-white/10 hover:text-white cursor-pointer"
+              title="Empty this list. Your files are not touched."
+            >
+              <Trash2 className="h-3 w-3" /> Clear
+            </button>
+          </div>
           <ul className="space-y-1">
             {recent.map((job) => {
               const done = job.status === "completed";
@@ -193,6 +215,30 @@ export const SeparationQueuePanel = ({ onSendToStudio, onSeparateAgain }) => {
                             ))}
                         </select>
                       )}
+                      {[
+                        { path: job.result_files?.[0], label: "Play vocals", badge: "VOCALS", type: "vocal" },
+                        { path: job.instrumental_file, label: "Play instrumental", badge: "INSTRUMENTAL", type: "instrumental" },
+                      ].filter((t) => t.path).map((t) => {
+                        const playing = currentTrack?.path === t.path && isPlaying;
+                        return (
+                          <button
+                            key={t.badge}
+                            type="button"
+                            onClick={() => playTrack({
+                              url: `${BACKEND_URL}/api/media/stream?path=${encodeURIComponent(t.path)}`,
+                              title: t.path.split(/[\\/]/).pop(),
+                              path: t.path,
+                              type: t.type,
+                              badge: t.badge,
+                            })}
+                            className="flex h-7 items-center gap-1 rounded-md border border-emerald-400/30 px-2 text-[11px] font-bold text-emerald-300 hover:bg-emerald-400/15 cursor-pointer"
+                            title={t.label}
+                            aria-label={`${t.label}: ${job.filename}`}
+                          >
+                            <Play className="h-3.5 w-3.5" /> {playing ? "Playing" : t.badge === "VOCALS" ? "Vocals" : "Music"}
+                          </button>
+                        );
+                      })}
                       {job.result_files?.[0] && onSendToStudio && (
                         <button
                           type="button"

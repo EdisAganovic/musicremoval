@@ -56,6 +56,7 @@ def get_queue_snapshot():
             "finished_at": t.get("end_time"),
             "processing_time": t.get("processing_time"),
             "result_files": t.get("result_files") or [],
+            "instrumental_file": t.get("instrumental_file"),
             "error": t.get("error"),
             "position": position,
         }
@@ -70,10 +71,24 @@ def get_queue_snapshot():
         t for t in tasks.values()
         if isinstance(t, dict) and t.get("type") == "separation"
         and t.get("status") in ("completed", "failed", "cancelled")
+        and not t.get("queue_hidden")
     ]
     finished.sort(key=lambda t: t.get("end_time") or t.get("created_at") or 0, reverse=True)
     recent = [describe(t["task_id"]) for t in finished[:8] if t.get("task_id")]
     return {"running": running, "waiting": waiting, "recent": recent}
+
+
+def hide_finished_from_queue_list():
+    """Takes finished, failed and cancelled jobs off the queue panel's history. The tasks themselves are kept."""
+    hidden = 0
+    for t in tasks.values():
+        if (isinstance(t, dict) and t.get("type") == "separation"
+                and t.get("status") in ("completed", "failed", "cancelled") and not t.get("queue_hidden")):
+            t["queue_hidden"] = True
+            hidden += 1
+    if hidden:
+        save_tasks_sync()
+    return hidden
 
 
 def cancel_separation_task(task_id: str):
@@ -139,6 +154,7 @@ def cleanup_stale_tasks_on_boot():
             t_data["status"] = "cancelled"
             t_data["current_step"] = "Cancelled (server restarted)"
             modified = True
+    modified = bool(hide_finished_from_queue_list()) or modified  # a fresh start shows a fresh list
     if modified:
         save_tasks_sync()
 

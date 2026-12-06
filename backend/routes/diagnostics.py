@@ -564,9 +564,3 @@ async def kill_all_processes():
     return {"status": "ok", "message": "All child processes terminated"}
 
 
-@router.post("/kill-stale")
-async def kill_stale():
-    """Kill orphaned demucs/ffmpeg/spleeter processes from previous runs."""
-    from services.process_manager import kill_stale_processes
-    kill_stale_processes()
-    return {"status": "ok", "message": "Stale process cleanup complete"}

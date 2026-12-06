@@ -293,7 +293,13 @@ FFmpeg and FFprobe are automatically downloaded on first run to the `backend/mod
 
 ### Option 1: Quick Start (Recommended)
 
-**Run the complete application:**
+**First time on a PC** (and after updating the app), run the one-time setup. It installs uv, Python 3.11, CUDA PyTorch, the app packages and the frontend packages:
+
+```bash
+setup.bat
+```
+
+**Then run the complete application** (fast, no installs):
 
 ```bash
 run_app.bat

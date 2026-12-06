@@ -398,6 +398,7 @@ async def get_yt_formats(payload: dict, request: Request):
             "audio_estimates": audio_estimates,
             "best_video_size": best_video_size or None,
             "upload_date": info.get("upload_date"),
+            "description": (info.get("description") or "").strip()[:3000],
             "formats": unique_formats,
             "subtitles": available_subs,
             "platform": platform,

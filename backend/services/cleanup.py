@@ -33,7 +33,8 @@ def cleanup_metadata_cache():
 
 def cleanup_temp_files():
     """Clean up temporary files older than 2 hours and prune empty temp directories."""
-    temp_dirs = ['_temp', 'uploads', 'spleeter_out', 'demucs_out', '_processing_intermediates']
+    # Scratch folders only. 'uploads' is NOT here: it holds the user's Library files.
+    temp_dirs = ['_temp', 'spleeter_out', 'demucs_out', '_processing_intermediates']
     max_age_seconds = 2 * 3600  # 2 hours for temp files
     current_time = time.time()
     cleaned_count = 0
@@ -41,7 +42,7 @@ def cleanup_temp_files():
     print(f"\n{Fore.CYAN}=== Cleaning up temporary files ==={Style.RESET_ALL}")
 
     # Cleanup incomplete downloads
-    from core.constants import DOWNLOAD_DIR
+    from core.constants import DOWNLOAD_DIR, _PROJECT_ROOT
     download_dir = DOWNLOAD_DIR
     if os.path.exists(download_dir):
         orphan_count = 0
@@ -59,7 +60,8 @@ def cleanup_temp_files():
             print(f"  Cleaned up {orphan_count} orphaned partial downloads")
 
     for dir_name in temp_dirs:
-        dir_path = os.path.join(os.path.dirname(__file__), '..', dir_name)
+        # The app writes these in the project root, not inside backend/
+        dir_path = os.path.join(_PROJECT_ROOT, dir_name)
         if not os.path.exists(dir_path):
             continue
 

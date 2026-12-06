@@ -519,6 +519,13 @@ async def cancel_separation(task_id: str):
     return result
 
 
+@router.post("/separation/clear-finished")
+async def clear_finished_separations():
+    """Empty the queue panel's "Recently finished" list."""
+    from services.separation_service import hide_finished_from_queue_list
+    return {"status": "ok", "cleared": hide_finished_from_queue_list()}
+
+
 @router.get("/separation/estimate")
 async def separation_estimate(model: str, duration_seconds: float = 0, tiger_target: Optional[str] = None, file_path: Optional[str] = None):
     """Expected processing time, based on earlier runs of the same model."""

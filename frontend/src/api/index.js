@@ -72,6 +72,7 @@ export const separationAPI = {
   batchStatus: (batchId) => api.get(`/batch-status/${batchId}`),
   getQueue: () => api.get("/separation/queue"),
   cancel: (taskId) => api.post(`/separation/cancel/${taskId}`),
+  clearFinished: () => api.post("/separation/clear-finished"),
   estimate: (params) => api.get("/separation/estimate", { params }),
   stats: () => api.get("/separation/stats"),
 };

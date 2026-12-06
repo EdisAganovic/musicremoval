@@ -222,9 +222,11 @@ def run_yt_dlp(
             opts['postprocessors'] = pps
         else:
             if format_id:
-                opts['format'] = f"{format_id}+bestaudio/best"
+                opts['format'] = f"{format_id}+bestaudio[ext=m4a]/{format_id}+bestaudio/best"
             else:
-                opts['format'] = 'bestvideo+bestaudio/best'
+                # H.264 video with AAC audio when available: it joins into an MP4 without re-encoding
+                opts['format'] = 'bestvideo[vcodec^=avc1]+bestaudio[ext=m4a]/bestvideo+bestaudio/best'
+            opts['merge_output_format'] = 'mp4'  # MP4 stays MP4, never a surprise .mkv
             if embed_tags:
                 opts['postprocessors'] = [{'key': 'FFmpegMetadata', 'add_chapters': True, 'add_metadata': True}]
 
@@ -243,11 +245,21 @@ def run_yt_dlp(
     def extract_with_retry(ydl):
         """Tries a few times when the connection fails; partial files are resumed, not restarted."""
         attempts = 3
+        fell_back = False
         for attempt in range(1, attempts + 1):
             try:
                 return ydl.extract_info(url, download=True)
             except Exception as exc:
                 message = str(exc)
+                # YouTube sometimes refuses one specific quality (HTTP 403). Switch to the best available once.
+                if "403" in message and format_type != "audio" and format_id and not fell_back:
+                    fell_back = True
+                    fallback_spec = "bestvideo[vcodec^=avc1]+bestaudio[ext=m4a]/bestvideo+bestaudio/best"
+                    ydl.params["format"] = fallback_spec
+                    ydl.format_selector = ydl.build_format_selector(fallback_spec)  # yt-dlp builds it once, so rebuild
+                    tasks[task_id]["current_step"] = "That quality was refused, using the best available instead..."
+                    log_console("Chosen format refused (403), falling back to best available", "warning")
+                    continue
                 cancelled = active_downloads.get(task_id, {}).get("cancel_flag", False)
                 if cancelled or "cancelled" in message.lower() or is_permanent_error(message) or attempt == attempts:
                     raise
