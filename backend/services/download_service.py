@@ -18,6 +18,7 @@ from config import (
     log_console, download_queue, save_queue, get_full_library
 )
 from utils.helpers import format_duration
+from services.download_helpers import build_outtmpl, parse_section, is_permanent_error, friendly_error
 
 
 def run_yt_dlp(
@@ -27,7 +28,8 @@ def run_yt_dlp(
     format_id: str = None,
     subtitles: str = None,
     auto_separate: bool = False,
-    subfolder: str = None
+    subfolder: str = None,
+    options: dict = None
 ):
     """Download video/audio from any yt-dlp supported platform."""
     import yt_dlp
@@ -44,6 +46,13 @@ def run_yt_dlp(
     }
 
     active_downloads[task_id] = {"cancel_flag": False, "ydl": None}
+
+    options = options or {}
+    audio_format = options.get("audio_format") or "mp3"
+    if audio_format not in ("mp3", "original", "flac", "wav"):
+        audio_format = "mp3"
+    embed_tags = options.get("embed", True) is not False
+    section = parse_section(options)
 
     from core.constants import DOWNLOAD_DIR
 
@@ -163,7 +172,7 @@ def run_yt_dlp(
         ffmpeg_dir = os.path.dirname(FFMPEG_EXE) if os.path.exists(FFMPEG_EXE) else None
 
         opts = {
-            'outtmpl': custom_outtmpl or os.path.join(output_dir, '%(title)s.%(ext)s'),
+            'outtmpl': custom_outtmpl or build_outtmpl(output_dir, options.get('name_template'), section),
             'progress_hooks': [progress_hook],
             'logger': YTDLPLogger(),
             'quiet': False,
@@ -174,6 +183,9 @@ def run_yt_dlp(
             'socket_timeout': 30,
             'retries': 5,
             'fragment_retries': 5,
+            'extractor_retries': 3,
+            'file_access_retries': 5,
+            'continuedl': True,
             'js_runtimes': {'deno': {}},
             'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
             # Download DASH/HLS fragments in parallel
@@ -194,19 +206,32 @@ def run_yt_dlp(
             # extractors only report combined/video formats, and passing one
             # here can make yt-dlp download a video stream before converting
             # it.  Let yt-dlp select its best audio stream directly instead.
-            opts.update({
-                'format': 'bestaudio/best',
-                'postprocessors': [{
-                    'key': 'FFmpegExtractAudio',
-                    'preferredcodec': 'mp3',
-                    'preferredquality': '320',
-                }],
-            })
+            opts['format'] = 'bestaudio/best'
+            pps = []
+            if audio_format == 'mp3':
+                pps.append({'key': 'FFmpegExtractAudio', 'preferredcodec': 'mp3', 'preferredquality': '320'})
+            elif audio_format in ('flac', 'wav'):
+                pps.append({'key': 'FFmpegExtractAudio', 'preferredcodec': audio_format})
+            # 'original' keeps the stream exactly as published (no re-encoding)
+            if embed_tags:
+                pps.append({'key': 'FFmpegMetadata', 'add_chapters': True, 'add_metadata': True})
+                if audio_format == 'mp3':  # cover art only where it is reliable without extra libraries
+                    opts['writethumbnail'] = True
+                    pps.append({'key': 'FFmpegThumbnailsConvertor', 'format': 'jpg', 'when': 'before_dl'})
+                    pps.append({'key': 'EmbedThumbnail'})
+            opts['postprocessors'] = pps
         else:
             if format_id:
                 opts['format'] = f"{format_id}+bestaudio/best"
             else:
                 opts['format'] = 'bestvideo+bestaudio/best'
+            if embed_tags:
+                opts['postprocessors'] = [{'key': 'FFmpegMetadata', 'add_chapters': True, 'add_metadata': True}]
+
+        if section:
+            from yt_dlp.utils import download_range_func
+            opts['download_ranges'] = download_range_func(None, [section])
+            opts['force_keyframes_at_cuts'] = True
 
         if subtitles:
             opts['writesubtitles'] = True
@@ -214,6 +239,26 @@ def run_yt_dlp(
             opts['writeautomaticsub'] = True
             
         return opts
+
+    def extract_with_retry(ydl):
+        """Tries a few times when the connection fails; partial files are resumed, not restarted."""
+        attempts = 3
+        for attempt in range(1, attempts + 1):
+            try:
+                return ydl.extract_info(url, download=True)
+            except Exception as exc:
+                message = str(exc)
+                cancelled = active_downloads.get(task_id, {}).get("cancel_flag", False)
+                if cancelled or "cancelled" in message.lower() or is_permanent_error(message) or attempt == attempts:
+                    raise
+                wait = (4, 10)[attempt - 1]
+                tasks[task_id]["current_step"] = f"Connection problem, trying again ({attempt + 1} of {attempts})..."
+                tasks[task_id]["attempt"] = attempt + 1
+                log_console(f"Retrying download in {wait}s after: {message[:120]}", "warning")
+                for _ in range(wait * 2):
+                    time.sleep(0.5)
+                    if active_downloads.get(task_id, {}).get("cancel_flag", False):
+                        raise Exception("Download cancelled by user")
 
     try:
         task_start_time = time.time()
@@ -226,7 +271,7 @@ def run_yt_dlp(
             tasks[task_id]["progress"] = 10
             
             # Single-pass extract and download
-            info = ydl.extract_info(url, download=True)
+            info = extract_with_retry(ydl)
             
             if active_downloads.get(task_id, {}).get("cancel_flag", False):
                 raise Exception("Download cancelled by user")
@@ -255,9 +300,9 @@ def run_yt_dlp(
 
             if not actual_filename or not os.path.exists(actual_filename):
                 filename = ydl.prepare_filename(info)
-                if format_type == 'audio':
+                if format_type == 'audio' and audio_format != 'original':
                     base = os.path.splitext(filename)[0]
-                    filename = f"{base}.mp3"
+                    filename = f"{base}.{audio_format}"
                 if os.path.exists(filename):
                     actual_filename = filename
                 else:
@@ -302,7 +347,8 @@ def run_yt_dlp(
                 tasks[task_id]["download_info"] = {
                     "title": info.get('title', 'Unknown'),
                     "duration": info.get('duration', 0),
-                    "thumbnail": info.get('thumbnail', '')
+                    "thumbnail": info.get('thumbnail', ''),
+                    "clip": list(section) if section else None
                 }
                 from services.persistence import save_tasks_sync
                 save_tasks_sync()
@@ -438,9 +484,11 @@ def run_yt_dlp(
             tasks[task_id]["current_step"] = "Download cancelled by user"
             add_notification("info", "Download Cancelled", f"task_id: {task_id}")
         else:
+            reason = friendly_error(error_msg)
             tasks[task_id]["status"] = "failed"
-            tasks[task_id]["current_step"] = f"Error: {error_msg[:100]}"
-            add_notification("error", "Download Failed", error_msg[:200])
+            tasks[task_id]["current_step"] = f"Error: {reason}"
+            tasks[task_id]["error_reason"] = reason
+            add_notification("error", "Download Failed", reason)
         log_console(f"Download error for {url}: {error_msg}", "error")
         from services.persistence import save_tasks_sync
         save_tasks_sync()

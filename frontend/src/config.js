@@ -4,7 +4,7 @@
  * Central place for app-wide constants.
  * Version should match pyproject.toml version.
  */
-export const APP_VERSION = "0.0.23";
+export const APP_VERSION = "0.0.24";
 
 export const APP_NAME = "Audio Splitter Pro";
 

@@ -91,3 +91,9 @@ scratch/
 projects/
 .reasonix/
 reasonix.toml
+
+# Local runtime data and tooling
+/data/
+/output/
+/.claude/
+/.codex-remote-attachments/

@@ -1,5 +1,14 @@
 # Backend Changelog
 
+## [0.0.24] - 2026-12-06 🚀
+
+### [Added]
+- `GET /api/separation/queue`, `POST /api/separation/cancel/{task_id}`, `GET /api/separation/estimate`, `GET /api/separation/stats`: queue snapshot, cooperative cancel (stops running child processes), time estimates from past runs (`data/separation_stats.json`, seeded from the library).
+- `GET /api/project/{id}/loudness`: integrated loudness (LUFS) and peak per track via ffmpeg EBU R128.
+- `POST /api/download`, `/api/queue/add`, `/api/queue/add-batch` accept `options` (`audio_format`, `embed`, `name_template`, `section`); `POST /api/download` also accepts `force` and now passes `subtitles` through. `POST /api/download/check` reports which links are already downloaded; batch add returns `skipped`.
+- Downloads retry up to three times on connection problems (partial files resume) and failures give a plain-English reason. `POST /api/yt-formats` also returns uploader, duration, chapter count and size estimates.
+- Library items include `missing`; entries with a saved source link are kept when their file is gone. Separation results inherit the source link of the file they were made from.
+
 ## [0.0.23] - 2026-12-06 🚀
 
 ### [Added]

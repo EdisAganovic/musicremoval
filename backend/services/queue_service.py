@@ -51,7 +51,8 @@ async def process_queue():
                     pending_item.get("format_id"),
                     None,
                     pending_item.get("auto_separate", False),
-                    pending_item.get("subfolder")
+                    pending_item.get("subfolder"),
+                    pending_item.get("options"),
                 )
 
                 task_status = tasks.get(task_id, {})

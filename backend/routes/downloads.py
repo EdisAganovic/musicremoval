@@ -23,6 +23,7 @@ from models import (
 )
 from utils.helpers import format_duration
 from utils.validation import is_youtube_url
+from services.download_helpers import find_existing, parse_section
 
 def normalize_youtube_url(url: str) -> str:
     """Normalizes youtube.com and youtu.be URLs, removing tracking/search parameters."""
@@ -368,11 +369,35 @@ async def get_yt_formats(payload: dict, request: Request):
         import urllib.parse as _up
         platform = _up.urlparse(url).netloc.lower().replace('www.', '').split('.')[0]
 
+        # Rough sizes for each audio choice, so the UI can show what you are about to download
+        duration = info.get("duration") or 0
+        all_formats = info.get("formats") or []
+        audio_only = [f for f in all_formats if f.get("vcodec") in (None, "none") and f.get("acodec") not in (None, "none")]
+        best_audio = max(audio_only, key=lambda f: f.get("abr") or 0, default=None)
+        original_size = (best_audio.get("filesize") or best_audio.get("filesize_approx")) if best_audio else None
+        audio_estimates = {
+            "original": original_size,
+            "mp3": int(duration * 320000 / 8) if duration else None,
+            "flac": int(duration * 44100 * 4 * 0.6) if duration else None,
+            "wav": int(duration * 44100 * 4) if duration else None,
+        }
+        best_video_size = max(
+            (f.get("filesize") or f.get("filesize_approx") or 0 for f in all_formats if f.get("vcodec") not in (None, "none")),
+            default=0,
+        )
+
         return {
             "is_playlist": False,
             "title": info.get("title"),
             "thumbnail": info.get("thumbnail"),
             "id": info.get("id"),
+            "uploader": info.get("channel") or info.get("uploader"),
+            "duration_seconds": duration,
+            "duration_text": format_duration(duration) if duration else "",
+            "chapter_count": len(info.get("chapters") or []),
+            "audio_estimates": audio_estimates,
+            "best_video_size": best_video_size or None,
+            "upload_date": info.get("upload_date"),
             "formats": unique_formats,
             "subtitles": available_subs,
             "platform": platform,
@@ -393,6 +418,14 @@ async def download_video(background_tasks: BackgroundTasks, payload: dict):
     
     if not url:
         raise HTTPException(status_code=400, detail="URL is required")
+
+    options = payload.get("options") or {}
+
+    # Already in the library? Say so, unless the user asked to download again or wants only a clip
+    if not payload.get("force") and not parse_section(options):
+        existing = find_existing(url)
+        if existing:
+            return {"status": "already_downloaded", **existing}
 
     log_console(f"[Download API] Request received for URL: {url} | Format: {format_type} | format_id: {format_id}", "info")
 
@@ -430,8 +463,20 @@ async def download_video(background_tasks: BackgroundTasks, payload: dict):
     save_tasks_sync()
     
     log_console(f"[Download API] Enqueued task {task_id[:8]} for background execution", "info")
-    background_tasks.add_task(run_yt_dlp, task_id, url, format_type, format_id, None, auto_separate, payload.get("subfolder"))
+    background_tasks.add_task(run_yt_dlp, task_id, url, format_type, format_id, payload.get("subtitles"), auto_separate, payload.get("subfolder"), options)
     return {"task_id": task_id}
+
+
+@router.post("/download/check")
+async def check_already_downloaded(payload: dict):
+    """Which of these links are already in the library? Used to warn before downloading."""
+    found = {}
+    for raw in (payload.get("urls") or [])[:200]:
+        url = normalize_youtube_url(raw)
+        existing = find_existing(url) if url else None
+        if existing:
+            found[raw] = existing
+    return {"found": found}
 
 
 @router.post("/download/cancel")
@@ -495,11 +540,10 @@ async def add_to_queue(background_tasks: BackgroundTasks, payload: QueueAddReque
 
     url = normalize_youtube_url(payload.url)
 
-    from config import get_full_library
-    library = get_full_library()
-    for item in library:
-        if item.get("url") == url:
-            return {"status": "already_downloaded", "task_id": item.get("task_id")}
+    if not parse_section(payload.options):
+        existing = find_existing(url)
+        if existing:
+            return {"status": "already_downloaded", **existing}
 
     queue_item = {
         "queue_id": str(uuid.uuid4()),
@@ -509,6 +553,7 @@ async def add_to_queue(background_tasks: BackgroundTasks, payload: QueueAddReque
         "format_id": payload.format_id,
         "auto_separate": payload.auto_separate,
         "subfolder": payload.subfolder,
+        "options": payload.options,
         "status": "pending",
         "task_id": None,
         "added_at": time.time()
@@ -539,9 +584,17 @@ async def add_to_queue_batch(background_tasks: BackgroundTasks, payload: QueueBa
         raise HTTPException(status_code=400, detail="No videos provided")
 
     added_count = 0
+    skipped = []
+    seen = set()
     for video in payload.videos:
         url = normalize_youtube_url(video.get("url"))
+        if url and not parse_section(payload.options):
+            existing = find_existing(url)
+            if existing or url in seen:
+                skipped.append({"url": url, "title": (existing or {}).get("title") or video.get("title", "")})
+                continue
         if url:
+            seen.add(url)
             queue_item = {
                 "queue_id": str(uuid.uuid4()),
                 "url": url,
@@ -549,6 +602,7 @@ async def add_to_queue_batch(background_tasks: BackgroundTasks, payload: QueueBa
                 "format_id": payload.format_id,
                 "auto_separate": payload.auto_separate,
                 "subfolder": payload.subfolder,
+                "options": payload.options,
                 "status": "pending",
                 "task_id": None,
                 "added_at": time.time(),
@@ -569,9 +623,10 @@ async def add_to_queue_batch(background_tasks: BackgroundTasks, payload: QueueBa
             print(f"[Queue] Resetting stale queue_processing flag in add-batch")
             state.queue_processing = False
 
-    asyncio.create_task(process_queue())
+    if added_count:
+        asyncio.create_task(process_queue())
 
-    return {"added": added_count, "status": "queued"}
+    return {"added": added_count, "skipped": len(skipped), "skipped_items": skipped[:20], "status": "queued"}
 
 
 @router.get("/queue")

@@ -2,7 +2,7 @@
 Pydantic Models for the backend API.
 """
 from pydantic import BaseModel
-from typing import List, Dict, Optional
+from typing import Any, List, Dict, Optional
 
 from core.constants import (
     DEFAULT_MODEL,
@@ -48,6 +48,7 @@ class DownloadRequest(BaseModel):
     subtitles: Optional[str] = None
     auto_separate: bool = False
     subfolder: Optional[str] = None
+    options: Optional[Dict[str, Any]] = None
 
 
 class DownloadCancelRequest(BaseModel):
@@ -62,6 +63,7 @@ class QueueAddRequest(BaseModel):
     auto_separate: bool = False
     subfolder: Optional[str] = None
     title: Optional[str] = None
+    options: Optional[Dict[str, Any]] = None
 
 
 class QueueBatchRequest(BaseModel):
@@ -71,6 +73,7 @@ class QueueBatchRequest(BaseModel):
     subtitles: Optional[str] = None
     auto_separate: bool = False
     subfolder: Optional[str] = None
+    options: Optional[Dict[str, Any]] = None
 
 
 class QueueActionRequest(BaseModel):

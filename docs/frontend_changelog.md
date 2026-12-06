@@ -1,5 +1,21 @@
 # Frontend Changelog
 
+## [0.0.24] - 2026-12-06 🚀
+
+### [Added]
+- **Audio Studio**: Selection inspector with typed start/end times and fades (linked or separate), Listen buttons (selection, loop, pre-roll) and Quick silence (first/last N seconds, on one track or all). Shift+Space plays the selection, L loops it.
+- **Audio Studio**: Edit history list with readable step names; click a step to go back. Each project remembers its zoom, minimized tracks, video panel and markers.
+- **Audio Studio**: Markers (M or the Marker button; click to jump, double-click to rename, right-click to delete, [ and ] to step). Arrow keys nudge the selection (Ctrl: end edge, Shift: x10) or move the playhead.
+- **Audio Studio**: Loudness panel shows each track in LUFS and can level all to -14 LUFS.
+- **Separation**: Queue panel (running, waiting, recently finished) with Cancel, presets for model and options, time estimate before Start, "How long it usually takes" cards from your past runs, "Try another model" on finished jobs, and toast plus optional desktop notification when a job finishes.
+- **Library**: Original-link button on every file that has one; missing files stay listed with a Re-download button; "Missing files" and "Recently separated" filters; tags with tag filters; bulk rename with pattern and live preview; Studio projects open from the Library.
+- **Quick Jump (Ctrl+K)**: finds files and Studio projects, "Separate: file" actions and Library shortcuts.
+- **Downloader**: audio format choice (Original with no re-encoding, MP3 320, FLAC, WAV) with size estimates; title, artist, cover art (MP3) and chapters saved inside the file; optional file name pattern ({title}, {channel}, {date}, {id}); download only a part of a video (start/end, saved as its own file); a link already in your Library is flagged and skipped in the queue, with Download again; paste many links at once; preview shows channel, length, chapters and size; speed, time left and running time per download, also in the queue.
+
+### [Fixed]
+- Undo history no longer records a duplicate "Edit" step.
+- Studio transport bar wraps instead of overlapping on medium widths.
+
 ## [0.0.23] - 2026-12-06 🚀
 
 ### [Added]
