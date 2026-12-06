@@ -10,7 +10,11 @@ export function TimelineRuler({
   setHoverTime,
   seekTo,
   activeTracks,
-  timelineRulerRef
+  timelineRulerRef,
+  markers = [],
+  onMarkerJump,
+  onMarkerRename,
+  onMarkerRemove
 }) {
   const isScrubbingRef = useRef(false);
 
@@ -84,6 +88,25 @@ export function TimelineRuler({
           </span>
           <div className="w-px h-2 bg-gray-700 self-start" />
         </div>
+      ))}
+
+      {/* Markers */}
+      {markers.map((m) => (
+        <button
+          key={m.id}
+          type="button"
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => { e.stopPropagation(); onMarkerJump?.(m); }}
+          onDoubleClick={(e) => { e.stopPropagation(); onMarkerRename?.(m); }}
+          onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onMarkerRemove?.(m); }}
+          className="absolute top-0 bottom-0 z-30 flex items-start border-l border-amber-400 pl-0.5 text-left"
+          style={{ left: `${(m.time / (duration || 30)) * 100}%` }}
+          title={`${m.label} · ${formatTime(m.time)} — click: jump · double-click: rename · right-click: delete`}
+        >
+          <span className="max-w-[90px] truncate rounded-r bg-amber-500/90 px-1 text-[9px] font-bold leading-4 text-black">
+            {m.label}
+          </span>
+        </button>
       ))}
 
       {/* Hover Needle */}

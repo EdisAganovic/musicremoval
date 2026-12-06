@@ -45,6 +45,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { AudioLines, Download, Music, Library, Terminal, X, Trash2, Cpu, Info, AlertCircle, Activity, Sliders, Sparkles, Zap, Gauge, Loader2, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react';
 import axios from 'axios';
 import toast, { Toaster } from 'react-hot-toast';
+import { useSeparationAlerts } from './utils/useSeparationAlerts';
+import { libraryAPI } from './api/index.js';
 import { ROFORMER_MODELS } from './components/separation/separationConstants';
 import { deviceKey, rebalanceSplit, toIntegerSplit } from './components/gpuSplit';
 
@@ -132,6 +134,35 @@ function AppContent() {
   const [showConsole, setShowConsole] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showPalette, setShowPalette] = useState(false);
+  useSeparationAlerts();
+
+  const showInLibrary = (detail) => {
+    setActiveTab('library');
+    // Give the tab a moment to show before it reacts
+    setTimeout(() => window.dispatchEvent(new CustomEvent('library:intent', { detail })), 50);
+  };
+  const loadPaletteItems = useMemo(() => async () => {
+    const [lib, proj] = await Promise.allSettled([libraryAPI.get(), axios.get(`${BACKEND_URL}/api/project`)]);
+    const items = [];
+    const nameOf = (p) => String(p || '').split(/[\\/]/).pop();
+    if (lib.status === 'fulfilled' && Array.isArray(lib.value.data)) {
+      lib.value.data.forEach((item) => {
+        const path = item.result_files?.[0];
+        if (!path) return;
+        const name = nameOf(path);
+        items.push({ id: `file-${item.task_id}`, label: name, group: 'File', icon: Library, keywords: item.title || '', run: () => showInLibrary({ search: name }) });
+        if (!item.missing) {
+          items.push({ id: `sep-${item.task_id}`, label: `Separate: ${name}`, group: 'Action', icon: AudioLines, keywords: name, run: () => { setLibraryFileToSeparate(path); setActiveTab('separation'); } });
+        }
+      });
+    }
+    if (proj.status === 'fulfilled') {
+      (proj.value.data?.projects || []).forEach((p) => {
+        items.push({ id: `proj-${p.id}`, label: `Studio: ${p.name}`, group: 'Project', icon: Sliders, keywords: p.source_name || '', run: () => { setStudioProjectToOpen(p.id); setActiveTab('studio'); } });
+      });
+    }
+    return items;
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -1429,7 +1460,24 @@ ${Object.entries(systemInfo.packages)
         <CommandPalette
           open={showPalette}
           onClose={() => setShowPalette(false)}
+          loadMore={loadPaletteItems}
           actions={[
+            {
+              id: 'lib-missing',
+              label: 'Show missing files in the Library',
+              group: 'Library',
+              icon: Library,
+              keywords: 'missing deleted re-download broken',
+              run: () => showInLibrary({ typeFilter: 'missing', search: '' }),
+            },
+            {
+              id: 'lib-recent',
+              label: 'Show recently separated files',
+              group: 'Library',
+              icon: Library,
+              keywords: 'recent separated new results',
+              run: () => showInLibrary({ typeFilter: 'recent', search: '' }),
+            },
             ...visibleTabs.map((tab) => ({
               id: `tab-${tab}`,
               label: `Go to ${WORKSPACE_META[tab].label}`,

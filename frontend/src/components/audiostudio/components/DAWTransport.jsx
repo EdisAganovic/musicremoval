@@ -7,10 +7,12 @@ import {
   VolumeX,
   MousePointer,
   RotateCcw,
-  Magnet
+  Magnet,
+  Flag
 } from "lucide-react";
 import { formatTime } from "../utils/audioMath";
 import { VuMeter } from "./VuMeter";
+import { LoudnessMenu } from "./LoudnessMenu";
 
 export function DAWTransport({
   isPlaying,
@@ -29,7 +31,10 @@ export function DAWTransport({
   setMasterVolume,
   vuLevelsRef,
   activeTracks,
-  isActive = true
+  isActive = true,
+  onAddMarker,
+  onMeasureLoudness,
+  onNormalizeTrack
 }) {
   return (
     <div className="studio-transport px-5 py-2 flex flex-wrap items-center justify-between gap-4 select-none">
@@ -126,6 +131,18 @@ export function DAWTransport({
           </button>
         </div>
 
+        {/* Marker */}
+        <button
+          type="button"
+          onClick={onAddMarker}
+          disabled={!activeTracks.length}
+          className="studio-transport-control flex items-center gap-1.5 rounded-xl border border-gray-700/60 bg-[#172038] px-2.5 py-1.5 text-xs font-semibold text-gray-300 hover:text-white disabled:opacity-40"
+          title="Drop a marker at the playhead (M). Markers appear on the ruler: click to jump, double-click to rename, right-click to delete. [ and ] jump between them."
+        >
+          <Flag className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">Marker</span>
+        </button>
+
         {/* Snap Grid */}
         <div className="studio-transport-control studio-snap-control flex items-center gap-1.5 bg-[#172038] px-2.5 py-1 rounded-xl border border-gray-700/60 text-xs">
           <Magnet className="w-3.5 h-3.5 text-gray-400" />
@@ -145,6 +162,8 @@ export function DAWTransport({
 
       {/* Right: Master Volume & Stereo VU Meter */}
       <div className="flex items-center gap-3">
+        <LoudnessMenu tracks={activeTracks} onMeasure={onMeasureLoudness} onNormalize={onNormalizeTrack} />
+
         {/* Master Volume */}
         <div className="studio-transport-control flex items-center gap-2 bg-[#172038] px-2.5 py-1 rounded-xl border border-gray-700/60">
           <Volume2 className="w-3.5 h-3.5 text-gray-400" />

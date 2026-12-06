@@ -41,6 +41,8 @@ export const TYPE_FILTERS = [
   { id: "audio", label: "Audio" },
   { id: "unprocessed", label: "Not processed" },
   { id: "processed", label: "Processed" },
+  { id: "recent", label: "Recently separated" },
+  { id: "missing", label: "Missing files" },
   { id: "duplicates", label: "Duplicates" },
 ];
 

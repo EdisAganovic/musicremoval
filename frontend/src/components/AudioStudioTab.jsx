@@ -7,6 +7,7 @@ import { snapToGrid } from "./audiostudio/utils/audioMath";
 import { useProjectHistory } from "./audiostudio/hooks/useProjectHistory";
 import { useAudioEngine } from "./audiostudio/hooks/useAudioEngine";
 import { useStudioLayout } from "./audiostudio/hooks/useStudioLayout";
+import { SelectionInspector } from "./audiostudio/components/SelectionInspector";
 import { useTimelineSelection } from "./audiostudio/hooks/useTimelineSelection";
 import { PanelResizeHandle } from "./audiostudio/components/PanelResizeHandle";
 
@@ -67,6 +68,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
   const [hoverTime, setHoverTime] = useState(null);
   const [snapGrid, setSnapGrid] = useState(0);
   const [zoomLevel, setZoomLevel] = useState(1.0);
+  const [markers, setMarkers] = useState([]);
   const [isLooping, setIsLooping] = useState(false);
   const { layout, updateLayout, resetLayout } = useStudioLayout();
   const [showLayoutControls, setShowLayoutControls] = useState(false);
@@ -128,6 +130,55 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
   }, [isActive, activeProject?.id]);
+  // Listening to the selection: pre-roll is remembered between sessions
+  const [preRollSec, setPreRollSecState] = useState(() => {
+    const raw = localStorage.getItem("audio-studio-preroll");
+    return raw !== null && Number.isFinite(Number(raw)) ? Number(raw) : 1;
+  });
+  const setPreRollSec = useCallback((value) => {
+    setPreRollSecState(value);
+    try { localStorage.setItem("audio-studio-preroll", String(value)); } catch { /* storage unavailable */ }
+  }, []);
+
+  // Each project remembers its own zoom, minimized tracks and video panel
+  const viewLoadedForRef = useRef(null);
+  useEffect(() => {
+    const id = activeProject?.id;
+    if (!id) return;
+    let saved = {};
+    try { saved = (JSON.parse(localStorage.getItem("audio-studio-project-view-v1")) || {})[id] || {}; } catch { /* ignore corrupt data */ }
+    setZoomLevel(Number.isFinite(saved.zoom) ? saved.zoom : 1.0);
+    setMarkers(Array.isArray(saved.markers) ? saved.markers : []);
+    setMinimizedTracks((prev) => {
+      const others = Object.fromEntries(Object.entries(prev).filter(([key]) => !key.startsWith(`${id}:`)));
+      (saved.minimized || []).forEach((trackId) => { others[`${id}:${trackId}`] = true; });
+      return others;
+    });
+    if (Number.isFinite(saved.videoWidth)) updateLayout("videoWidth", saved.videoWidth);
+    if (typeof saved.videoExpanded === "boolean") updateLayout("videoExpanded", saved.videoExpanded);
+    viewLoadedForRef.current = id;
+    // Only when the project changes; updateLayout is stable
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeProject?.id]);
+  useEffect(() => {
+    const id = activeProject?.id;
+    if (!id || viewLoadedForRef.current !== id) return undefined;
+    const timer = setTimeout(() => {
+      try {
+        const all = JSON.parse(localStorage.getItem("audio-studio-project-view-v1")) || {};
+        all[id] = {
+          zoom: zoomLevel,
+          minimized: Object.keys(minimizedTracks).filter((key) => key.startsWith(`${id}:`) && minimizedTracks[key]).map((key) => key.slice(id.length + 1)),
+          videoWidth: layout.videoWidth,
+          videoExpanded: layout.videoExpanded,
+          markers,
+        };
+        localStorage.setItem("audio-studio-project-view-v1", JSON.stringify(all));
+      } catch { /* storage unavailable */ }
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [activeProject?.id, zoomLevel, minimizedTracks, layout.videoWidth, layout.videoExpanded, markers]);
+
   const isLoopingRef = useRef(isLooping);
   isLoopingRef.current = isLooping;
 
@@ -177,6 +228,8 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     startPlayback,
     pausePlayback,
     stopPlayback,
+    playRegion,
+    regionPlaying,
     seekTo,
     setTrackPan
   } = useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isActive });
@@ -231,8 +284,13 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     dragSelection,
     setDragSelection,
     fadeInDurationMs,
+    setFadeInDurationMs,
     fadeOutDurationMs,
+    setFadeOutDurationMs,
     applySilenceCut,
+    applySilenceRange,
+    quickSilence,
+    setSelectionRange,
     applyDeleteCut,
     removeCut,
     handleTrackMouseDown,
@@ -252,6 +310,14 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     syncWebAudioGains,
     showNotification,
   });
+
+  // Play or loop just the selection (starts a little early when pre-roll is on)
+  const playSelection = useCallback((loop) => {
+    if (!dragSelection || !activeProject) return;
+    const start = Math.min(dragSelection.start, dragSelection.end);
+    const end = Math.max(dragSelection.start, dragSelection.end);
+    playRegion(activeProject.tracks, start, end, { loop, preRoll: preRollSec });
+  }, [dragSelection, activeProject, playRegion, preRollSec]);
 
   // -------------------------------------------------------------
   // FETCH PROJECTS & MEDIA LIBRARY
@@ -375,6 +441,34 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     }
   }, [isActive, pausePlayback, setDragSelection, setSelectedCut]);
 
+  // Markers: named landmarks on the timeline
+  const addMarker = useCallback(() => {
+    const time = currentTimeRef.current || 0;
+    setMarkers((prev) => {
+      if (prev.some((m) => Math.abs(m.time - time) < 0.2)) return prev;
+      const label = `Marker ${prev.length + 1}`;
+      return [...prev, { id: `mk_${Date.now()}`, time, label }].sort((a, b) => a.time - b.time);
+    });
+    showNotification("🚩 Marker added");
+  }, [currentTimeRef, showNotification]);
+  const jumpToMarker = useCallback((marker) => seekTo(marker.time, activeProject?.tracks || []), [seekTo, activeProject]);
+  const stepMarker = useCallback((dir) => {
+    const now = currentTimeRef.current || 0;
+    const target = dir > 0 ? markers.find((m) => m.time > now + 0.05) : [...markers].reverse().find((m) => m.time < now - 0.05);
+    if (target) jumpToMarker(target);
+  }, [markers, currentTimeRef, jumpToMarker]);
+  const renameMarker = useCallback((marker) => {
+    const label = window.prompt("Marker name", marker.label);
+    if (label && label.trim()) setMarkers((prev) => prev.map((m) => (m.id === marker.id ? { ...m, label: label.trim().slice(0, 40) } : m)));
+  }, []);
+  const removeMarker = useCallback((marker) => setMarkers((prev) => prev.filter((m) => m.id !== marker.id)), []);
+
+  // Loudness of every track, for the Loudness panel
+  const measureLoudness = useCallback(async () => {
+    const res = await axios.get(`${BACKEND_URL}/api/project/${activeProject.id}/loudness`);
+    return res.data.tracks || [];
+  }, [activeProject?.id]);
+
   // -------------------------------------------------------------
   // GLOBAL KEYBOARD SHORTCUTS
   // -------------------------------------------------------------
@@ -384,6 +478,55 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     const handleKeyDown = (e) => {
       const activeTag = document.activeElement?.tagName?.toLowerCase();
       if (activeTag === "input" || activeTag === "textarea" || activeTag === "select") return;
+
+      // Shift+Space plays just the selection, L loops it
+      if ((e.code === "Space" || e.key === " ") && e.shiftKey && dragSelection) {
+        e.preventDefault();
+        playSelection(false);
+        return;
+      }
+      if ((e.key === "l" || e.key === "L") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        if (regionPlaying?.loop) pausePlayback();
+        else if (dragSelection) playSelection(true);
+        return;
+      }
+
+      // Markers
+      if ((e.key === "m" || e.key === "M") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        addMarker();
+        return;
+      }
+      if ((e.key === "[" || e.key === "]") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        stepMarker(e.key === "]" ? 1 : -1);
+        return;
+      }
+
+      // Arrow keys nudge the selection (Ctrl: move its end edge, Shift: ten times the step);
+      // without a selection they move the playhead
+      if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.altKey && activeProject) {
+        e.preventDefault();
+        const dir = e.key === "ArrowLeft" ? -1 : 1;
+        const total = getProjectDuration();
+        const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+        if (dragSelection) {
+          const step = (snapGrid || 0.1) * (e.shiftKey ? 10 : 1);
+          const from = Math.min(dragSelection.start, dragSelection.end);
+          const to = Math.max(dragSelection.start, dragSelection.end);
+          if (e.ctrlKey || e.metaKey) {
+            setSelectionRange(from, clamp(to + dir * step, from + 0.05, total));
+          } else {
+            const len = to - from;
+            const nextStart = clamp(from + dir * step, 0, Math.max(0, total - len));
+            setSelectionRange(nextStart, nextStart + len);
+          }
+        } else {
+          seekTo(clamp((currentTimeRef.current || 0) + dir * (e.shiftKey ? 10 : 1), 0, total), activeProject.tracks || []);
+        }
+        return;
+      }
 
       // Spacebar: Play / Pause
       if (e.code === "Space" || e.key === " ") {
@@ -730,6 +873,9 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
         canRedo={historyHook.canRedo}
         handleUndo={historyHook.handleUndo}
         handleRedo={historyHook.handleRedo}
+        history={historyHook.history}
+        historyIdx={historyHook.historyIdx}
+        jumpToHistory={historyHook.jumpToHistory}
         setShowPassModal={setShowPassModal}
         setShowImportModal={setShowImportModal}
         saveProjectManual={saveProjectManual}
@@ -740,6 +886,33 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
         passRunning={passRunning}
         onBatchExports={() => setShowBatchExports(true)}
       />
+
+      {activeProject && (
+        <SelectionInspector
+          tracks={activeProject.tracks || []}
+          selection={dragSelection}
+          projectDuration={getProjectDuration()}
+          setSelectionRange={setSelectionRange}
+          fadeOutMs={fadeOutDurationMs}
+          fadeInMs={fadeInDurationMs}
+          setFadeOutMs={setFadeOutDurationMs}
+          setFadeInMs={setFadeInDurationMs}
+          silenceSelectionOnAll={() => {
+            if (!dragSelection) return;
+            applySilenceRange(
+              (activeProject.tracks || []).map((t) => t.id),
+              Math.min(dragSelection.start, dragSelection.end),
+              Math.max(dragSelection.start, dragSelection.end)
+            );
+          }}
+          quickSilence={quickSilence}
+          regionPlaying={regionPlaying}
+          playSelection={playSelection}
+          stopRegion={pausePlayback}
+          preRollSec={preRollSec}
+          setPreRollSec={setPreRollSec}
+        />
+      )}
 
       {/* Transport Controls Bar */}
       <DAWTransport
@@ -760,6 +933,9 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
         vuLevelsRef={vuLevelsRef}
         activeTracks={activeProject?.tracks || []}
         isActive={isActive}
+        onAddMarker={addMarker}
+        onMeasureLoudness={measureLoudness}
+        onNormalizeTrack={handleNormalizeTrack}
       />
 
       <StudioToolbar
@@ -823,6 +999,10 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
                     seekTo={seekTo}
                     activeTracks={activeProject.tracks || []}
                     timelineRulerRef={timelineRulerRef}
+                    markers={markers}
+                    onMarkerJump={jumpToMarker}
+                    onMarkerRename={renameMarker}
+                    onMarkerRemove={removeMarker}
                   />
                 </div>
               </div>
@@ -905,7 +1085,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
         zoomLevel={zoomLevel}
         timelineContainerRef={timelineContainerRef}
       />
-      <div className="studio-status"><span>{passRunning ? "Separation in progress…" : isRendering ? "Rendering mix…" : activeProject ? `${tracks.filter(track => !track.muted).length} unmuted · ${tracks.filter(track => track.solo).length} solo` : "Ready for your first project"}</span><span>Space: play / pause · V: select · Z: silence · Double-click a track header: minimize</span></div>
+      <div className="studio-status"><span>{passRunning ? "Separation in progress…" : isRendering ? "Rendering mix…" : activeProject ? `${tracks.filter(track => !track.muted).length} unmuted · ${tracks.filter(track => track.solo).length} solo` : "Ready for your first project"}</span><span>Space: play / pause · V: select · Z: silence · Shift+Space: play selection · L: loop selection · ←/→: nudge selection (Ctrl: end edge, Shift: ×10) · M: marker · [ ]: previous/next marker · Double-click a track header: minimize</span></div>
 
       {/* Modals */}
       <StudioModals

@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useMemo, memo } from 'react';
 import { createPortal } from 'react-dom';
 import axios from 'axios';
 import { toast } from 'react-hot-toast';
-import { libraryAPI, separationAPI } from '../api/index.js';
+import { libraryAPI, separationAPI, downloadAPI } from '../api/index.js';
 import { BACKEND_URL } from '../config';
 import { useAudioPlayer } from '../contexts/AudioPlayerContext';
 
@@ -11,6 +11,8 @@ import { LibraryFolderSidebar } from './library/LibraryFolderSidebar.jsx';
 import { LibraryToolbar } from './library/LibraryToolbar.jsx';
 import { LibraryTable } from './library/LibraryTable.jsx';
 import { LibraryBulkBar } from './library/LibraryBulkBar.jsx';
+import { LibraryBulkRenameModal } from './library/LibraryBulkRenameModal.jsx';
+import { loadTags, saveTags } from './library/libraryTags.js';
 import { loadView, saveView, normalizePath, baseName, stripExt, parseDuration, isVideoLike } from './library/libraryUtils.js';
 import { LibraryContextMenu } from './library/LibraryContextMenu.jsx';
 import { VideoPreviewModal, DeleteConfirmModal, RenameModal, CreateFolderModal } from './library/LibraryModals.jsx';
@@ -24,6 +26,17 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
     const [selectedItems, setSelectedItems] = useState([]);
     const [sortBy, setSortBy] = useState(savedView.sortBy || 'date');
     const [typeFilter, setTypeFilter] = useState(savedView.typeFilter || 'all');
+    const [tagFilter, setTagFilter] = useState(null);
+    const [tagsMap, setTagsMap] = useState(loadTags);
+    const [bulkRenameOpen, setBulkRenameOpen] = useState(false);
+    const updateTags = (mutate) => {
+        setTagsMap((prev) => {
+            const next = mutate({ ...prev });
+            Object.keys(next).forEach((k) => { if (!next[k]?.length) delete next[k]; });
+            saveTags(next);
+            return next;
+        });
+    };
     const [selectedFolder, setSelectedFolder] = useState(savedView.selectedFolder || { category: 'all', subfolder: null });
     const [sidebarOpen, setSidebarOpen] = useState(savedView.sidebarOpen ?? (typeof window === 'undefined' || window.innerWidth >= 1100));
     const [projects, setProjects] = useState([]);
@@ -187,13 +200,18 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
             case 'processed': return Boolean(info?.project || info?.separated);
             case 'unprocessed': return !info?.project && !info?.separated;
             case 'duplicates': return dupMap.has(normalizePath(item.result_files?.[0]));
+            case 'missing': return Boolean(item.missing);
+            case 'recent': {
+                const made = item.created_at > 1e12 ? item.created_at / 1000 : item.created_at;
+                return item.format === 'separation' && made > Date.now() / 1000 - 7 * 86400;
+            }
             default: return true;
         }
     };
 
     const typeCounts = useMemo(() => {
         const counts = { all: scopeItems.length };
-        ['video', 'audio', 'processed', 'unprocessed', 'duplicates'].forEach((t) => {
+        ['video', 'audio', 'processed', 'unprocessed', 'duplicates', 'recent', 'missing'].forEach((t) => {
             counts[t] = scopeItems.filter((i) => matchesType(i, t)).length;
         });
         return counts;
@@ -201,7 +219,7 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
     }, [scopeItems, processInfo, dupMap]);
 
     const filteredItems = useMemo(() => {
-        const list = scopeItems.filter((i) => matchesType(i, typeFilter));
+        const list = scopeItems.filter((i) => matchesType(i, typeFilter) && (!tagFilter || tagsMap[i.task_id]?.includes(tagFilter)));
         const nameOf = (i) => baseName(i.result_files?.[0]).toLowerCase();
         return list.sort((a, b) => {
             switch (sortBy) {
@@ -214,7 +232,25 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
             }
         });
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [scopeItems, typeFilter, sortBy, processInfo, dupMap]);
+    }, [scopeItems, typeFilter, tagFilter, tagsMap, sortBy, processInfo, dupMap]);
+
+    // The Quick Jump palette (Ctrl+K) can set filters and search from outside
+    useEffect(() => {
+        const onIntent = (e) => {
+            const d = e.detail || {};
+            if (d.typeFilter) setTypeFilter(d.typeFilter);
+            if (d.search !== undefined) setSearchQuery(d.search);
+            setTagFilter(null);
+        };
+        window.addEventListener('library:intent', onIntent);
+        return () => window.removeEventListener('library:intent', onIntent);
+    }, []);
+
+    const tagList = useMemo(() => {
+        const counts = {};
+        items.forEach((i) => (tagsMap[i.task_id] || []).forEach((t) => { counts[t] = (counts[t] || 0) + 1; }));
+        return Object.entries(counts).map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+    }, [items, tagsMap]);
 
     // Pagination
     const [currentPage, setCurrentPage] = useState(1);
@@ -254,6 +290,20 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
             return;
         }
         window.open(sourceUrl, '_blank', 'noopener,noreferrer');
+    };
+
+    const redownload = async (item) => {
+        const sourceUrl = item?.source_url || item?.url;
+        if (!sourceUrl) {
+            toast.error('No original link was saved for this file.');
+            return;
+        }
+        try {
+            await downloadAPI.start(sourceUrl, item.format === 'video' ? 'video' : 'audio');
+            toast.success('Download started again. It will appear here when finished.');
+        } catch {
+            toast.error('Could not start the download.');
+        }
     };
 
     const handlePlayInBrowser = (item) => {
@@ -526,7 +576,9 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
         const loadingToast = toast.loading("Renaming file...");
         try {
             const { item, newName } = renameConfirm;
-            await libraryAPI.rename(item.task_id, newName);
+            const res = await libraryAPI.rename(item.task_id, newName);
+            const newId = res.data?.new_task_id;
+            if (newId) updateTags((t) => { if (t[item.task_id]) { t[newId] = t[item.task_id]; delete t[item.task_id]; } return t; });
             toast.success(`Renamed file`, { id: loadingToast });
             setRenameConfirm(null);
             await silentRefresh();
@@ -534,6 +586,31 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
             console.error("Failed to rename file", err);
             toast.error(err.response?.data?.detail || "Failed to rename file", { id: loadingToast });
         }
+    };
+
+    const executeBulkRename = async (changes) => {
+        const loadingToast = toast.loading(`Renaming ${changes.length} files...`);
+        let done = 0;
+        const moved = {};
+        for (const { item, newName } of changes) {
+            try {
+                const res = await libraryAPI.rename(item.task_id, newName);
+                if (res.data?.new_task_id) moved[item.task_id] = res.data.new_task_id;
+                done += 1;
+            } catch (err) {
+                console.error("Bulk rename failed for", item.task_id, err);
+            }
+        }
+        // Tags follow the file to its new id
+        updateTags((t) => {
+            Object.entries(moved).forEach(([from, to]) => { if (t[from]) { t[to] = t[from]; delete t[from]; } });
+            return t;
+        });
+        setBulkRenameOpen(false);
+        setSelectedItems([]);
+        if (done === changes.length) toast.success(`Renamed ${done} files`, { id: loadingToast });
+        else toast.error(`Renamed ${done} of ${changes.length}. The rest could not be renamed (name taken or file in use).`, { id: loadingToast });
+        await silentRefresh();
     };
 
     const toggleSelect = (taskId) => {
@@ -935,6 +1012,9 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
                     typeFilter={typeFilter}
                     setTypeFilter={setTypeFilter}
                     typeCounts={typeCounts}
+                    tagList={tagList}
+                    tagFilter={tagFilter}
+                    setTagFilter={setTagFilter}
                     reclaimableBytes={dupData.reclaimable_bytes}
                 />
 
@@ -957,6 +1037,8 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
                     getFolderInfo={getFolderInfo}
                     isVideoItem={isVideoItem}
                     openSourceLink={openSourceLink}
+                    onRedownload={redownload}
+                    tagsMap={tagsMap}
                     onSeparate={onSeparate}
                     onAnalyze={onAnalyze}
                     handleDelete={handleDelete}
@@ -983,7 +1065,20 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
                     onOpenInStudio={() => selectedObjects[0] && openInStudio(selectedObjects[0])}
                     onDelete={handleBulkDelete}
                     onClear={() => setSelectedItems([])}
+                    onRename={() => setBulkRenameOpen(true)}
+                    onAddTag={(tag) => updateTags((t) => { selectedItems.forEach((id) => { t[id] = Array.from(new Set([...(t[id] || []), tag])); }); return t; })}
+                    onRemoveTag={(tag) => updateTags((t) => { selectedItems.forEach((id) => { if (t[id]) t[id] = t[id].filter((x) => x !== tag); }); return t; })}
+                    selectedTags={Array.from(new Set(selectedItems.flatMap((id) => tagsMap[id] || [])))}
+                    knownTags={tagList.map((x) => x.tag)}
                 />
+
+                {bulkRenameOpen && (
+                    <LibraryBulkRenameModal
+                        items={selectedObjects}
+                        onClose={() => setBulkRenameOpen(false)}
+                        onApply={executeBulkRename}
+                    />
+                )}
             </div>
 
             {/* Modals & Context Menu */}

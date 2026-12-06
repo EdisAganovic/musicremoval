@@ -33,6 +33,9 @@ export const LibraryToolbar = ({
   setTypeFilter,
   typeCounts,
   reclaimableBytes,
+  tagList,
+  tagFilter,
+  setTagFilter,
 }) => {
   return (
     <>
@@ -209,6 +212,9 @@ export const LibraryToolbar = ({
         setTypeFilter={setTypeFilter}
         counts={typeCounts}
         reclaimableBytes={reclaimableBytes}
+        tagList={tagList}
+        tagFilter={tagFilter}
+        setTagFilter={setTagFilter}
       />
     </>
   );

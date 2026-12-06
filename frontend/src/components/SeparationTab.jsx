@@ -739,9 +739,27 @@ const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileC
   // retained V1 implementation self-contained without exposing a version switch.
   const selectInterfaceVersion = () => undefined;
 
+  // Put an already-known file into the form, ready for another run
+  const useFileForSeparation = (path) => {
+    setProcessingMode("single");
+    setLibraryFilePath(path);
+    setFile({ name: path.split(/[\\/]/).pop() || "Selected File", size: 0, path });
+    setStatus("idle");
+    setProgress(0);
+    setCurrentStep("");
+    setTaskId(null);
+    setResultFiles([]);
+    setInstrumentalFile(null);
+    setMetadata(null);
+    setError(null);
+    window.scrollTo?.({ top: 0, behavior: "smooth" });
+  };
+
   if (interfaceVersion === "v2") {
     return (
       <SeparationV2View
+        onSendToStudio={onSendToStudio}
+        onUseFile={useFileForSeparation}
         status={status}
         batchFiles={batchFiles}
         processingMode={processingMode}

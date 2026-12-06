@@ -29,6 +29,8 @@ export const LibraryTable = ({
   getFolderInfo,
   isVideoItem,
   openSourceLink,
+  onRedownload,
+  tagsMap,
   onSeparate,
   onAnalyze,
   handleDelete,
@@ -192,6 +194,8 @@ export const LibraryTable = ({
                   getFolderInfo={getFolderInfo}
                   isVideoItem={isVideoItem}
                   openSourceLink={openSourceLink}
+                  onRedownload={onRedownload}
+                  tags={tagsMap?.[item.task_id]}
                   onSeparate={onSeparate}
                   onAnalyze={onAnalyze}
                   handleDelete={handleDelete}

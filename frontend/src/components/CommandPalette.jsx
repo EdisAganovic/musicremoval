@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Search, ArrowRight, Command } from 'lucide-react';
 
-export default function CommandPalette({ open, onClose, actions = [] }) {
+export default function CommandPalette({ open, onClose, actions = [], loadMore }) {
+  const [extra, setExtra] = useState([]);
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef(null);
@@ -15,16 +16,25 @@ export default function CommandPalette({ open, onClose, actions = [] }) {
     }
   }, [open]);
 
+  // Files and Studio projects are loaded when the palette opens and shown once you type something
+  useEffect(() => {
+    if (!open || !loadMore) return;
+    let cancelled = false;
+    loadMore().then((items) => !cancelled && setExtra(items || [])).catch(() => {});
+    return () => { cancelled = true; };
+  }, [open, loadMore]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return actions;
-    return actions.filter(
+    const found = q.length < 2 ? [] : extra.filter((a) => a.label.toLowerCase().includes(q) || (a.keywords && a.keywords.toLowerCase().includes(q))).slice(0, 8);
+    return [...actions.filter(
       (a) =>
         a.label.toLowerCase().includes(q) ||
         (a.group && a.group.toLowerCase().includes(q)) ||
         (a.keywords && a.keywords.toLowerCase().includes(q))
-    );
-  }, [actions, query]);
+    ), ...found];
+  }, [actions, query, extra]);
 
   useEffect(() => {
     if (!open) return;
@@ -78,7 +88,7 @@ export default function CommandPalette({ open, onClose, actions = [] }) {
                   setQuery(e.target.value);
                   setSelectedIndex(0);
                 }}
-                placeholder="Jump to workspace, tool, or action..."
+                placeholder="Jump to a workspace, action, file or project..."
                 className="w-full bg-transparent text-sm text-white placeholder-gray-500 focus:outline-none"
               />
               <kbd className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-dark-800 border border-white/10 text-[10px] font-mono text-gray-400">

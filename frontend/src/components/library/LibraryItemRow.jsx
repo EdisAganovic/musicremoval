@@ -13,6 +13,8 @@ import {
   MoreHorizontal,
   Copy,
   Sliders,
+  Download,
+  AlertTriangle,
 } from "lucide-react";
 import { libraryAPI } from "../../api/index.js";
 import { getModelDisplayInfo } from "./libraryConstants.js";
@@ -33,7 +35,6 @@ export const LibraryItemRow = ({
   handlePlayInBrowser,
   handleContextMenu,
   getFolderInfo,
-  isVideoItem,
   openSourceLink,
   onSeparate,
   onAnalyze,
@@ -43,6 +44,8 @@ export const LibraryItemRow = ({
   duplicateCount,
   openInStudio,
   openProject,
+  onRedownload,
+  tags,
 }) => {
   return (
     <tr
@@ -71,6 +74,7 @@ export const LibraryItemRow = ({
       }}
       aria-selected={isSelected}
       className={`transition-all cursor-pointer group select-none ${
+        item.missing ? "opacity-70 " : ""}${
         isCurrentTrack
           ? "bg-emerald-500/10 border-l-2 border-emerald-500"
           : isSelected
@@ -140,6 +144,28 @@ export const LibraryItemRow = ({
             >
               {item.result_files?.[0]?.split(/[\\/]/).pop() || "Untitled"}
             </span>
+            {item.missing && (
+              <div className="flex flex-wrap items-center gap-1 mt-1">
+                <span className="flex items-center gap-1 rounded-md border border-red-500/30 bg-red-500/10 px-1.5 py-0.5 text-[10px] font-bold text-red-300" title="The file is no longer on disk">
+                  <AlertTriangle className="w-3 h-3" />
+                  File missing
+                </span>
+                {(item.source_url || item.url) && onRedownload && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onRedownload(item);
+                    }}
+                    className="flex items-center gap-1 rounded-md border border-primary-400/40 bg-primary-500/15 px-1.5 py-0.5 text-[10px] font-bold text-primary-200 hover:bg-primary-500/30 cursor-pointer"
+                    title="Download it again from the original link"
+                  >
+                    <Download className="w-3 h-3" />
+                    Re-download
+                  </button>
+                )}
+              </div>
+            )}
             {(processInfo?.project || duplicateCount > 1) && (
               <div className="flex flex-wrap items-center gap-1 mt-1">
                 {processInfo?.project && (
@@ -165,6 +191,15 @@ export const LibraryItemRow = ({
                     Duplicate ×{duplicateCount}
                   </span>
                 )}
+              </div>
+            )}
+            {tags?.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1 mt-1">
+                {tags.map((t) => (
+                  <span key={t} className="rounded-full border border-amber-400/25 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                    #{t}
+                  </span>
+                ))}
               </div>
             )}
             {(() => {
@@ -275,7 +310,7 @@ export const LibraryItemRow = ({
               <Sliders className="w-3.5 h-3.5" />
             </button>
           )}
-          {!compact && isVideoItem(item) && (item.source_url || item.url) && (
+          {!compact && (item.source_url || item.url) && (
             <button
               type="button"
               className="p-1.5 bg-primary-400/10 hover:bg-primary-400 text-primary-400 hover:text-dark-950 rounded transition-all cursor-pointer"
@@ -283,7 +318,7 @@ export const LibraryItemRow = ({
                 e.stopPropagation();
                 openSourceLink(item);
               }}
-              title="Open original YouTube/source link"
+              title="Open the original link (where it was downloaded from)"
             >
               <Link className="w-3.5 h-3.5" />
             </button>

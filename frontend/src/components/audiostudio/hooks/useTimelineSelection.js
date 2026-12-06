@@ -95,6 +95,49 @@ export function useTimelineSelection({
     showNotification,
   ]);
 
+  // Silence the same time range on several tracks at once (quick silence, "selection on all tracks")
+  const applySilenceRange = useCallback(
+    (trackIds, start, end, { fadeOutMs, fadeInMs } = {}) => {
+      if (!activeProject || end - start < 0.05) return;
+      const ids = new Set(trackIds);
+      const stamp = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const updatedTracks = activeProject.tracks.map((t, index) => {
+        if (!ids.has(t.id)) return t;
+        const cut = {
+          id: `cut_${stamp}_${index}`,
+          start,
+          end,
+          fade_in_ms: fadeInMs ?? fadeInDurationMs,
+          fade_out_ms: fadeOutMs ?? fadeOutDurationMs,
+          cut_type: "silence",
+          deleted: false,
+        };
+        return { ...t, cuts: [...(t.cuts || []), cut] };
+      });
+      updateProjectTracks(updatedTracks);
+      syncWebAudioGains(updatedTracks);
+      showNotification(`🔇 Silenced ${(end - start).toFixed(2)}s on ${ids.size} track${ids.size !== 1 ? "s" : ""}`);
+      setDragSelection(null);
+    },
+    [activeProject, fadeInDurationMs, fadeOutDurationMs, updateProjectTracks, syncWebAudioGains, showNotification]
+  );
+
+  // Silence the first or last N seconds (a hard edge on the side that touches the track end)
+  const quickSilence = useCallback(
+    (trackIds, edge, seconds) => {
+      const total = getProjectDuration();
+      const len = Math.min(Math.max(0.1, seconds), total);
+      if (edge === "start") applySilenceRange(trackIds, 0, len, { fadeOutMs: 0 });
+      else applySilenceRange(trackIds, Math.max(0, total - len), total, { fadeInMs: 0 });
+    },
+    [getProjectDuration, applySilenceRange]
+  );
+
+  // Type exact start/end times for the current selection
+  const setSelectionRange = useCallback((start, end) => {
+    setDragSelection((prev) => (prev ? { ...prev, start, end } : prev));
+  }, []);
+
   const applyDeleteCut = useCallback(
     (trackId, start, end) => {
       if (!activeProject || end - start < 0.05) return;
@@ -378,6 +421,9 @@ export function useTimelineSelection({
     setFadeOutDurationMs,
     toggleSelectionFade,
     applySilenceCut,
+    applySilenceRange,
+    quickSilence,
+    setSelectionRange,
     applyDeleteCut,
     removeCut,
     handleTrackMouseDown,

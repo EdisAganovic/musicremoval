@@ -1,5 +1,5 @@
 import { ModelInfoBox } from "./ModelInfoBox";
-import React from "react";
+import React, { useEffect, useState } from "react";
 import {
   UploadCloud,
   FolderInput,
@@ -10,6 +10,11 @@ import {
 } from "lucide-react";
 import { TIGER_TARGETS, ROFORMER_MODELS } from "./separationConstants";
 import { InfoHint } from "../audiostudio/components/InfoHint";
+import { SeparationPresets } from "./SeparationPresets";
+import { SeparationQueuePanel } from "./SeparationQueuePanel";
+import { SeparationTimeCards } from "./SeparationTimeCards";
+import { formatSpan, parseDurationText } from "./separationFormat";
+import { separationAPI } from "../../api/index.js";
 import GpuWorkloadStats from "../GpuWorkloadStats";
 
 export const SeparationV2View = ({
@@ -58,9 +63,46 @@ export const SeparationV2View = ({
   handlePlayVocalsInBrowser,
   instrumentalFile,
   handlePlayInstrumentalInBrowser,
+  onSendToStudio,
+  onUseFile,
 }) => {
   const isBusy = ["uploading", "processing", "pending"].includes(status);
   const selectedBatchCount = batchFiles.filter((item) => item.selected).length;
+
+  // Presets: everything that defines how a run is done
+  const currentSettings = {
+    model, roformerModel, tigerTarget, tigerOverlap, skipDockerImage,
+    skipVideoEncoding, removeSilence, superKeyframe, resolution,
+  };
+  const applyPreset = (p) => {
+    if (p.model !== undefined) setModel(p.model);
+    if (p.roformerModel !== undefined) setRoformerModel(p.roformerModel);
+    if (p.tigerTarget !== undefined) setTigerTarget(p.tigerTarget);
+    if (p.tigerOverlap !== undefined) setTigerOverlap(p.tigerOverlap);
+    if (p.skipDockerImage !== undefined) setSkipDockerImage(p.skipDockerImage);
+    if (p.skipVideoEncoding !== undefined) setSkipVideoEncoding(p.skipVideoEncoding);
+    if (p.removeSilence !== undefined) setRemoveSilence(p.removeSilence);
+    if (p.superKeyframe !== undefined) setSuperKeyframe(p.superKeyframe);
+    if (p.resolution !== undefined) setResolution(p.resolution);
+  };
+
+  // Time estimate for the chosen file and model, from earlier runs
+  const mediaSeconds = metadata?.duration_seconds || parseDurationText(metadata?.duration);
+  const [estimate, setEstimate] = useState(null);
+  useEffect(() => {
+    if (processingMode !== "single" || !file || !mediaSeconds) {
+      setEstimate(null);
+      return undefined;
+    }
+    let cancelled = false;
+    separationAPI
+      .estimate({ model, duration_seconds: mediaSeconds, tiger_target: model === "tiger" ? tigerTarget : undefined })
+      .then((res) => !cancelled && setEstimate(res.data?.estimate || null))
+      .catch(() => !cancelled && setEstimate(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [processingMode, file, mediaSeconds, model, tigerTarget]);
 
   return (
     <div className="space-y-4 max-w-6xl mx-auto pb-8">
@@ -199,7 +241,9 @@ export const SeparationV2View = ({
                       : "Separating audio stems…")
                   : processingMode === "single"
                   ? file
-                    ? "Ready to separate"
+                    ? estimate
+                      ? `Ready · about ${formatSpan(estimate.seconds)} (usually ${formatSpan(estimate.low)}–${formatSpan(estimate.high)}, from ${estimate.based_on} earlier run${estimate.based_on !== 1 ? "s" : ""})`
+                      : "Ready to separate"
                     : "Choose a file to begin"
                   : batchFiles.length
                   ? `${selectedBatchCount} files ready`
@@ -249,6 +293,7 @@ export const SeparationV2View = ({
         </section>
 
         <section className="order-1 h-full rounded-2xl border border-white/10 bg-dark-900/60 p-4 shadow-xl">
+          <SeparationPresets current={currentSettings} onApply={applyPreset} disabled={isBusy} />
           <div className="flex items-center justify-between">
             <label className="text-[10px] font-black uppercase tracking-widest text-gray-500">
               1. Choose model
@@ -424,6 +469,16 @@ export const SeparationV2View = ({
 
       {/* GPU progress and chunk status moved directly under model selection and file upload */}
       <GpuWorkloadStats />
+
+      <SeparationQueuePanel
+        onSendToStudio={onSendToStudio}
+        onSeparateAgain={(job, modelId) => {
+          onUseFile?.(job.file_path);
+          setModel(modelId);
+        }}
+      />
+
+      <SeparationTimeCards model={model} refreshKey={status} />
 
       {error && (
         <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200">

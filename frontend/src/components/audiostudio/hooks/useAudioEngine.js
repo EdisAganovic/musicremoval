@@ -31,6 +31,11 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
   const currentTimeRef = useRef(0);
   const lastReactTimeUpdateRef = useRef(0);
   const analyserBuffersRef = useRef({ l: null, r: null, fftSize: 0 });
+  // Region playback (play or loop just the selection) and what to restart after a loop
+  const loopRegionRef = useRef(null);
+  const [regionPlaying, setRegionPlaying] = useState(null);
+  const lastTracksRef = useRef([]);
+  const startPlaybackRef = useRef(null);
 
   // Initialize Web Audio Context & Master Chain
   const initAudioEngine = useCallback(() => {
@@ -267,6 +272,8 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
 
   // Pause Playback
   const pausePlayback = useCallback(() => {
+    loopRegionRef.current = null;
+    setRegionPlaying(null);
     if (!isPlayingRef.current) return;
     isPlayingRef.current = false;
     setIsPlaying(false);
@@ -295,6 +302,8 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
 
   // Stop Playback
   const stopPlayback = useCallback(() => {
+    loopRegionRef.current = null;
+    setRegionPlaying(null);
     isPlayingRef.current = false;
     setIsPlaying(false);
 
@@ -348,6 +357,25 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
     const current = pauseOffsetRef.current + elapsed;
     const projDuration = getProjectDuration();
 
+    // Selection playback: loop back (or stop) when the end of the selection is reached
+    const region = loopRegionRef.current;
+    if (region && current >= region.end) {
+      if (region.loop && startPlaybackRef.current) {
+        pauseOffsetRef.current = region.restart;
+        currentTimeRef.current = region.restart;
+        setCurrentTime(region.restart);
+        lastReactTimeUpdateRef.current = performance.now();
+        startPlaybackRef.current(lastTracksRef.current);
+      } else {
+        pausePlayback();
+        pauseOffsetRef.current = region.start;
+        currentTimeRef.current = region.start;
+        setCurrentTime(region.start);
+        if (videoRef.current) videoRef.current.currentTime = region.start;
+      }
+      return;
+    }
+
     if (current >= projDuration) {
       if (isLoopingRef && isLoopingRef.current) {
         pauseOffsetRef.current = 0;
@@ -356,6 +384,11 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
         setCurrentTime(0);
         lastReactTimeUpdateRef.current = performance.now();
         if (videoRef.current) videoRef.current.currentTime = 0;
+        // The audio sources have ended: schedule them again so the loop is audible
+        if (startPlaybackRef.current) {
+          startPlaybackRef.current(lastTracksRef.current);
+          return;
+        }
       } else {
         pausePlayback();
         currentTimeRef.current = projDuration;
@@ -399,6 +432,7 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
   const startPlayback = useCallback((tracks) => {
     if (!isActive) return;
     if (!tracks || tracks.length === 0) return;
+    lastTracksRef.current = tracks;
     const ctx = initAudioEngine();
     if (ctx.state === "suspended") {
       ctx.resume().catch(() => {});
@@ -445,6 +479,22 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
       animationFrameRef.current = requestAnimationFrame(updatePlayheadRef.current);
     }
   }, [isActive, initAudioEngine, stopAllSources, applyCutsAutomationToGainNode, videoRef]);
+
+  useEffect(() => {
+    startPlaybackRef.current = startPlayback;
+  }, [startPlayback]);
+
+  // Play (or loop) only a time range, optionally starting a little earlier to hear the lead-in
+  const playRegion = useCallback((tracks, start, end, { loop = false, preRoll = 0 } = {}) => {
+    if (!tracks?.length || end - start < 0.05) return;
+    const from = Math.max(0, start - preRoll);
+    loopRegionRef.current = { start, end, restart: from, loop };
+    setRegionPlaying({ loop });
+    pauseOffsetRef.current = from;
+    currentTimeRef.current = from;
+    setCurrentTime(from);
+    startPlayback(tracks);
+  }, [startPlayback]);
 
   // Seek to absolute time
   const seekTo = useCallback((targetTime, tracks) => {
@@ -496,6 +546,8 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
     startPlayback,
     pausePlayback,
     stopPlayback,
+    playRegion,
+    regionPlaying,
     seekTo,
     setTrackPan
   };

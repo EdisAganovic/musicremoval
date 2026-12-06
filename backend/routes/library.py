@@ -267,8 +267,10 @@ async def get_library(force: bool = False):
             try:
                 rf = (entry.get("result_files") or [None])[0]
                 entry["size_bytes"] = os.path.getsize(rf) if rf else 0
+                entry["missing"] = False
             except OSError:
                 entry["size_bytes"] = 0
+                entry["missing"] = True
         
         # Save library to SQLite only if changes were made
         if new_items_added > 0:

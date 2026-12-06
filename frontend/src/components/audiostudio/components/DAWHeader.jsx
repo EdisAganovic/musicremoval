@@ -1,3 +1,4 @@
+import { HistoryMenu } from "./HistoryMenu";
 import { InfoHint } from "./InfoHint";
 import React, { useState, useRef, useEffect } from "react";
 import {
@@ -35,6 +36,9 @@ export function DAWHeader({
   handleRemuxVideo,
   passRunning,
   onBatchExports,
+  history = [],
+  historyIdx = -1,
+  jumpToHistory,
   leftOffset = 0
 }) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -211,6 +215,7 @@ export function DAWHeader({
             >
               <Redo2 className="w-3.5 h-3.5" />
             </button>
+            <HistoryMenu history={history} historyIdx={historyIdx} onJump={jumpToHistory} />
           </div>
 
           {/* Add Pass */}

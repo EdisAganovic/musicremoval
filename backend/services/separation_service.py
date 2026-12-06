@@ -20,6 +20,86 @@ _separation_queue = queue.Queue()
 _worker_lock = threading.Lock()
 _worker_thread = None
 _current_running_task_id = None
+_cancel_requested = set()
+
+
+class SeparationCancelled(Exception):
+    """Raised inside the running separation when the user cancels it."""
+
+
+def get_queue_snapshot():
+    """Running task, waiting tasks (in order) and the most recent finished ones."""
+    with _separation_queue.mutex:
+        waiting_ids = [item.get("task_id") for item in list(_separation_queue.queue)]
+    running_id = _current_running_task_id
+
+    def describe(task_id, position=None):
+        t = tasks.get(task_id) or {}
+        meta = t.get("metadata") or {}
+        from services.separation_stats import parse_duration, estimate
+        started = t.get("start_time")
+        media_seconds = parse_duration(meta.get("duration_seconds") or meta.get("duration"))
+        est = estimate(t.get("model"), media_seconds, t.get("tiger_target")) if t.get("model") and media_seconds else None
+        return {
+            "task_id": task_id,
+            "filename": os.path.basename(t.get("file_path") or meta.get("filename") or "") or "(unknown)",
+            "status": t.get("status"),
+            "progress": t.get("progress", 0),
+            "current_step": t.get("current_step", ""),
+            "file_path": t.get("file_path"),
+            "model": t.get("model"),
+            "tiger_target": t.get("tiger_target"),
+            "media_seconds": media_seconds,
+            "estimate_seconds": (est or {}).get("seconds"),
+            "queued_at": t.get("queued_at") or t.get("created_at"),
+            "started_at": started,
+            "finished_at": t.get("end_time"),
+            "processing_time": t.get("processing_time"),
+            "result_files": t.get("result_files") or [],
+            "error": t.get("error"),
+            "position": position,
+        }
+
+    running = describe(running_id) if running_id and running_id in tasks else None
+    waiting = [
+        describe(tid, index + 1)
+        for index, tid in enumerate(waiting_ids)
+        if tid in tasks and tasks[tid].get("status") not in ("cancelled",)
+    ]
+    finished = [
+        t for t in tasks.values()
+        if isinstance(t, dict) and t.get("type") == "separation"
+        and t.get("status") in ("completed", "failed", "cancelled")
+    ]
+    finished.sort(key=lambda t: t.get("end_time") or t.get("created_at") or 0, reverse=True)
+    recent = [describe(t["task_id"]) for t in finished[:8] if t.get("task_id")]
+    return {"running": running, "waiting": waiting, "recent": recent}
+
+
+def cancel_separation_task(task_id: str):
+    """Cancel a waiting task right away, or stop the running one (kills its ffmpeg/demucs children)."""
+    t = tasks.get(task_id)
+    if not t or t.get("type") != "separation":
+        return {"status": "not_found"}
+    if t.get("status") in ("completed", "failed", "cancelled"):
+        return {"status": "already_finished"}
+    if task_id == _current_running_task_id:
+        _cancel_requested.add(task_id)
+        t["current_step"] = "Cancelling..."
+        from services.process_manager import kill_tracked_children
+        kill_tracked_children("separation cancelled")
+        save_tasks_sync()
+        return {"status": "cancelling"}
+    t["status"] = "cancelled"
+    t["current_step"] = "Cancelled by user"
+    batch_id = t.get("batch_id")
+    if batch_id in tasks:
+        tasks[batch_id]["processed"] = tasks[batch_id].get("processed", 0) + 1
+        for file_item in tasks[batch_id].get("files", []):
+            if file_item.get("task_id") == task_id:
+                file_item["status"] = "cancelled"
+    save_tasks_sync()
+    return {"status": "cancelled"}
 
 
 def get_current_separation_task_id():
@@ -98,6 +178,15 @@ def enqueue_separation(task_id: str, file_path: str, duration=None, model=DEFAUL
         "skip_docker_image": skip_docker_image
     }
 
+    if task_id in tasks:
+        tasks[task_id].update({
+            "type": "separation",
+            "model": model,
+            "tiger_target": tiger_target,
+            "queued_at": time.time(),
+            "preview_seconds": duration,
+        })
+
     _separation_queue.put(item)
     q_len = _separation_queue.qsize()
 
@@ -170,6 +259,7 @@ def _separation_worker_loop():
             print(f"{Fore.RED}[Separation Queue] Unhandled exception in task {task_id}: {e}{Style.RESET_ALL}")
         finally:
             _current_running_task_id = None
+            _cancel_requested.discard(task_id)
             _separation_queue.task_done()
             save_tasks_sync()
 
@@ -212,6 +302,8 @@ def _execute_separation(task_id: str, file_path: str, duration=None, model=DEFAU
                 pass
 
         def on_progress(step, progress):
+            if task_id in _cancel_requested:
+                raise SeparationCancelled()
             if task_id in tasks:
                 tasks[task_id]["current_step"] = step
                 tasks[task_id]["progress"] = progress
@@ -251,7 +343,18 @@ def _execute_separation(task_id: str, file_path: str, duration=None, model=DEFAU
             tasks[task_id]["end_time"] = time.time()
             tasks[task_id]["processing_time"] = tasks[task_id]["end_time"] - tasks[task_id]["start_time"]
             tasks[task_id]["timings"] = phase_timings
-            
+
+            # Keep the numbers so later runs can show a time estimate
+            try:
+                from services.separation_stats import record_run, parse_duration
+                meta = tasks[task_id].get("metadata") or {}
+                # Short preview runs say nothing about real speed, so they are not recorded
+                if not duration:
+                    media_seconds = parse_duration(meta.get("duration_seconds") or meta.get("duration"))
+                    record_run(model, media_seconds, tasks[task_id]["processing_time"], tiger_target, bool(meta.get("is_video")))
+            except Exception:
+                pass
+
             save_tasks_sync()
 
             # Update parent batch counters
@@ -303,10 +406,23 @@ def _execute_separation(task_id: str, file_path: str, duration=None, model=DEFAU
             tasks[task_id]["sha512"] = file_sha512
             save_tasks_sync()
 
+            # Remember where the source file was downloaded from (if it was)
+            origin_url = ""
+            try:
+                norm_src = os.path.normcase(os.path.abspath(file_path))
+                for lib_item in get_full_library():
+                    lib_files = lib_item.get("result_files") or []
+                    if lib_files and lib_files[0] and os.path.normcase(os.path.abspath(lib_files[0])) == norm_src:
+                        origin_url = lib_item.get("source_url") or lib_item.get("url") or ""
+                        break
+            except Exception:
+                origin_url = ""
+
             # Save to library
             library_entry = {
                 "task_id": task_id,
-                "url": "",
+                "url": origin_url,
+                "source_url": origin_url,
                 "title": filename,
                 "result_files": result_files,
                 "instrumental_file": instrumental_path,
@@ -336,6 +452,8 @@ def _execute_separation(task_id: str, file_path: str, duration=None, model=DEFAU
                 f"Vocals separated from {filename}",
                 {"task_id": task_id, "files": result_files}
             )
+        elif task_id in _cancel_requested:
+            _mark_cancelled(task_id)
         else:
             tasks[task_id]["status"] = "failed"
             tasks[task_id]["current_step"] = "Separation failed (process_file returned False)"
@@ -360,6 +478,9 @@ def _execute_separation(task_id: str, file_path: str, duration=None, model=DEFAU
             add_notification("error", "Separation Failed", f"Failed to process {filename}")
 
     except Exception as e:
+        if isinstance(e, SeparationCancelled) or task_id in _cancel_requested:
+            _mark_cancelled(task_id)
+            return
         import traceback
         tb = traceback.format_exc()
         error_msg = str(e) or "Unknown separation error"
@@ -386,6 +507,29 @@ def _execute_separation(task_id: str, file_path: str, duration=None, model=DEFAU
                     file_item["current_step"] = f"Error: {error_msg[:50]}"
 
         add_notification("error", "Separation Error", f"Error processing '{file_path}': {error_msg[:100]}")
+
+
+def _mark_cancelled(task_id: str):
+    """Final bookkeeping for a separation the user stopped."""
+    t = tasks.get(task_id)
+    if not t:
+        return
+    t["status"] = "cancelled"
+    t["current_step"] = "Cancelled by user"
+    t["end_time"] = time.time()
+    batch_id = t.get("batch_id")
+    if batch_id and batch_id in tasks:
+        batch = tasks[batch_id]
+        batch["processed"] = batch.get("processed", 0) + 1
+        if batch["processed"] >= batch.get("total_files", 1):
+            batch["status"] = "completed" if batch.get("success", 0) > 0 else "failed"
+            batch["current_step"] = "Batch finished"
+        for file_item in batch.get("files", []):
+            if file_item.get("task_id") == task_id:
+                file_item["status"] = "cancelled"
+                file_item["current_step"] = "Cancelled"
+    log_console(f"Separation cancelled: {os.path.basename(t.get('file_path') or '')}", "warning")
+    save_tasks_sync()
 
 
 def run_separation(task_id: str, file_path: str, duration=None, model="both",

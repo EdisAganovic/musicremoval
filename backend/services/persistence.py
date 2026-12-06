@@ -276,7 +276,7 @@ def get_full_library():
                 if first_path and os.path.exists(first_path):
                     valid_items.append(item)
                 else:
-                    if item.get("sha512") and first_path:
+                    if (item.get("sha512") or item.get("source_url")) and first_path:
                         valid_items.append(item)
                     else:
                         changed = True

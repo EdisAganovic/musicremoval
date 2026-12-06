@@ -221,6 +221,19 @@ def cleanup_all_children(reason: str = "shutdown"):
     _shutdown_initiated = False
 
 
+def kill_tracked_children(reason: str = "cancelled"):
+    """Kill every tracked child process (ffmpeg, demucs...) but keep accepting new ones."""
+    with _lock:
+        active = list(_active_processes.items())
+    killed = 0
+    for pid, proc in active:
+        if proc.poll() is None:
+            print(f"{Fore.YELLOW}[Process Manager] Killing PID {pid} ({reason}){Style.RESET_ALL}")
+            _kill_process(proc)
+            killed += 1
+    return killed
+
+
 def kill_stale_processes():
     """
     Kill any leftover python.exe / demucs / ffmpeg processes from previous runs.

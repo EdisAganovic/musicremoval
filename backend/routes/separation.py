@@ -501,3 +501,42 @@ async def clear_queue_route():
     from services.separation_service import clear_separation_queue
     cleared = clear_separation_queue()
     return {"status": "success", "cleared_tasks": cleared}
+
+
+@router.get("/separation/queue")
+async def separation_queue_snapshot():
+    """What is running, what is waiting, and the latest finished separations."""
+    from services.separation_service import get_queue_snapshot
+    return get_queue_snapshot()
+
+
+@router.post("/separation/cancel/{task_id}")
+async def cancel_separation(task_id: str):
+    from services.separation_service import cancel_separation_task
+    result = cancel_separation_task(task_id)
+    if result["status"] == "not_found":
+        raise HTTPException(status_code=404, detail="Separation task not found")
+    return result
+
+
+@router.get("/separation/estimate")
+async def separation_estimate(model: str, duration_seconds: float = 0, tiger_target: Optional[str] = None, file_path: Optional[str] = None):
+    """Expected processing time, based on earlier runs of the same model."""
+    from services.separation_stats import estimate, parse_duration
+    media_seconds = duration_seconds
+    if not media_seconds and file_path:
+        try:
+            from config import get_file_metadata_cached
+            meta = get_file_metadata_cached(os.path.abspath(file_path)) or {}
+            media_seconds = parse_duration(meta.get("duration_seconds") or meta.get("duration"))
+        except Exception:
+            media_seconds = 0
+    result = await asyncio.to_thread(estimate, model, media_seconds, tiger_target)
+    return {"estimate": result, "media_seconds": media_seconds}
+
+
+@router.get("/separation/stats")
+async def separation_stats():
+    """How long each model has taken in the past (for the time-estimate cards)."""
+    from services.separation_stats import summary
+    return await asyncio.to_thread(summary)

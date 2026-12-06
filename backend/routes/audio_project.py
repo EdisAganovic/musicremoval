@@ -522,6 +522,42 @@ async def normalize_track(
     return {"status": "normalized", "mode": mode, "gain_factor": gain_factor, "project": data}
 
 
+@router.get("/{project_id}/loudness")
+async def measure_project_loudness(project_id: str):
+    """Integrated loudness (LUFS) and true peak of every track, measured with ffmpeg's EBU R128 filter."""
+    import re
+    data = load_project_json(project_id)
+    tracks = data.get("tracks", [])
+
+    def _measure_all():
+        from modules.module_ffmpeg import FFMPEG_EXE
+        from services.process_manager import tracked_run
+        results = []
+        for track in tracks:
+            path = track.get("file_path")
+            entry = {"track_id": track.get("id"), "name": track.get("name"), "lufs": None, "peak_db": None}
+            if path and os.path.exists(path):
+                try:
+                    proc = tracked_run(
+                        [FFMPEG_EXE, "-nostats", "-hide_banner", "-i", path,
+                         "-af", "ebur128=peak=true", "-f", "null", "-"],
+                        capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    )
+                    summary = (proc.stderr or "").split("Summary:")[-1]
+                    loud = re.search(r"I:\s+(-?[\d.]+|-inf)\s+LUFS", summary)
+                    peak = re.search(r"Peak:\s+(-?[\d.]+|-inf)\s+dBFS", summary)
+                    if loud and loud.group(1) != "-inf":
+                        entry["lufs"] = float(loud.group(1))
+                    if peak and peak.group(1) != "-inf":
+                        entry["peak_db"] = float(peak.group(1))
+                except Exception as exc:  # a failing track should not hide the others
+                    entry["error"] = str(exc)
+            results.append(entry)
+        return results
+
+    return {"tracks": await asyncio.to_thread(_measure_all)}
+
+
 # -------------------------------------------------------------
 # MULTI-MODEL SEPARATION PASS STACKING
 # -------------------------------------------------------------
