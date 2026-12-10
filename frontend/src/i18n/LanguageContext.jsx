@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { DEFAULT_LANGUAGE, getLanguage, setCurrentLanguage, SUPPORTED_LANGUAGES, translate } from './index';
+import { DEFAULT_LANGUAGE, getLanguage, LANGUAGE_STORAGE_KEY, setCurrentLanguage, SUPPORTED_LANGUAGES, translate } from './index';
 
 const LanguageContext = createContext({
   language: DEFAULT_LANGUAGE,
@@ -14,6 +14,17 @@ export function LanguageProvider({ children }) {
   useEffect(() => {
     setCurrentLanguage(language);
   }, [language]);
+
+  useEffect(() => {
+    const handleStorage = (event) => {
+      if (event.key !== LANGUAGE_STORAGE_KEY) return;
+      const next = SUPPORTED_LANGUAGES.includes(event.newValue) ? event.newValue : DEFAULT_LANGUAGE;
+      setCurrentLanguage(next);
+      setLanguageState(next);
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
 
   const setLanguage = useCallback((lang) => {
     const next = SUPPORTED_LANGUAGES.includes(lang) ? lang : DEFAULT_LANGUAGE;

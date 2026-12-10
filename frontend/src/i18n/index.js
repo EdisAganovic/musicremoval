@@ -35,14 +35,23 @@ export const translations = {
   },
 };
 
-let currentLanguage = (() => {
+export function readStoredLanguage() {
   try {
     const stored = typeof window !== 'undefined' ? window.localStorage?.getItem(LANGUAGE_STORAGE_KEY) : null;
     return SUPPORTED_LANGUAGES.includes(stored) ? stored : DEFAULT_LANGUAGE;
   } catch {
     return DEFAULT_LANGUAGE;
   }
-})();
+}
+
+let currentLanguage = readStoredLanguage();
+try {
+  if (typeof document !== 'undefined' && document?.documentElement) {
+    document.documentElement.lang = currentLanguage;
+  }
+} catch {
+  // Ignore document errors
+}
 
 export function getLanguage() {
   return currentLanguage;

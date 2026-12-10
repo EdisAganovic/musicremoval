@@ -36,3 +36,33 @@ test('translate() interpolates variables and switches language cleanly', () => {
   assert.equal(translate('gpu.vram', { vram: 12 }), '12 GB VRAM');
   setCurrentLanguage('en');
 });
+
+test('persists chosen language to localStorage and restores it on startup', async () => {
+  const store = new Map();
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    localStorage: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+    },
+  };
+
+  try {
+    const mod1 = await import(`../src/i18n/index.js?case=save-${Date.now()}`);
+    assert.equal(mod1.getLanguage(), 'en');
+    mod1.setCurrentLanguage('bs');
+    assert.equal(store.get(mod1.LANGUAGE_STORAGE_KEY), 'bs');
+
+    // Simulate fresh app startup reading previously chosen language
+    const mod2 = await import(`../src/i18n/index.js?case=restore-${Date.now()}`);
+    assert.equal(mod2.getLanguage(), 'bs');
+    assert.equal(mod2.translate('nav.separation.label'), 'Separacija');
+
+    // Invalid stored value falls back safely to default ('en')
+    store.set(mod2.LANGUAGE_STORAGE_KEY, 'xx');
+    const mod3 = await import(`../src/i18n/index.js?case=fallback-${Date.now()}`);
+    assert.equal(mod3.getLanguage(), 'en');
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
