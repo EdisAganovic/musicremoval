@@ -3,7 +3,7 @@ export default {
   'dl.audioChoice.original': 'Original',
   'dl.audioChoice.originalHint': 'Tačno kako je objavljeno, bez ponovnog kodiranja (najbolje za separaciju)',
   'dl.audioChoice.mp3': 'MP3 320',
-  'dl.audioChoice.mp3Hint': 'Malen i radi svuda',
+  'dl.audioChoice.mp3Hint': 'Mali fajl, radi na svim uređajima',
   'dl.audioChoice.flac': 'FLAC',
   'dl.audioChoice.flacHint': 'Kopija bez gubitka kvaliteta, veći fajlovi',
   'dl.audioChoice.wav': 'WAV',
@@ -36,7 +36,7 @@ export default {
   'dl.customNameTitle': 'Možete koristiti {title}, {channel}, {date} i {id}',
 
   'dl.supportedSites1': 'Radi sa YouTube, Facebook, X, Instagram, TikTok, Pinterest, Reddit, Vimeo, Dailymotion, Twitch, SoundCloud, Bandcamp i preko 1.800 drugih stranica.',
-  'dl.supportedSites2': 'Nije moguće: Spotify, Netflix i drugi DRM servisi. Privatne objave ili one koje traže prijavu mogu zahtijevati cookies fajl.',
+  'dl.supportedSites2': 'Nepodržano: Spotify, Netflix i drugi DRM servisi. Privatne objave ili sadržaj koji zahtijeva prijavu mogu tražiti cookies fajl.',
 
   'dl.batchAria': 'Linkovi za preuzimanje',
   'dl.batchLinksCount': '{{count}} linkova',
@@ -50,7 +50,7 @@ export default {
   'dl.batchAnalyzing': 'Provjera vaših linkova…',
   'dl.batchSummaryReady': '{{count}} spremno',
   'dl.batchSummarySkipped': ' · {{count}} preskočeno',
-  'dl.batchSummaryFailed': ' · {{count}} sa problemom',
+  'dl.batchSummaryFailed': ' · {{count}} neuspješno',
   'dl.batchAddBtn': 'Dodaj {{count}} u red',
 
   'dl.chaptersCount': '{{count}} poglavlja',
@@ -99,7 +99,7 @@ export default {
   'dl.analyze': 'Analiziraj',
   'dl.setupTitle': 'Postavke preuzimanja',
   'dl.lengthLabel': 'Trajanje ',
-  'dl.playlistCount': '{{count}} videa u plejlisti',
+  'dl.playlistCount': '{{count}} videa na listi',
   'dl.readyToDownload': 'Spremno za preuzimanje',
   'dl.showLess': 'Prikaži manje',
   'dl.showDesc': 'Prikaži opis',
