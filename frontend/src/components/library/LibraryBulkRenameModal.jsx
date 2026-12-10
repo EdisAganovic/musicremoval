@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { X, Pencil, ArrowRight, Loader2 } from "lucide-react";
 import { applyRenamePattern } from "./libraryTags.js";
+import { useLanguage } from "../../i18n/LanguageContext";
 
 const stem = (path) => {
   const file = String(path || "").split(/[\\/]/).pop() || "";
@@ -13,6 +14,7 @@ const fieldClass =
 
 // Rename several files at once with a pattern, with a live preview of every new name.
 export const LibraryBulkRenameModal = ({ items, onClose, onApply }) => {
+  const { t } = useLanguage();
   const [pattern, setPattern] = useState("{name}");
   const [find, setFind] = useState("");
   const [replace, setReplace] = useState("");
@@ -47,39 +49,39 @@ export const LibraryBulkRenameModal = ({ items, onClose, onApply }) => {
         className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-dark-900 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
-        aria-label="Rename selected files"
+        aria-label={t("lib.bulkRename.aria")}
       >
         <div className="flex items-center justify-between border-b border-white/10 px-5 py-3">
           <h3 className="flex items-center gap-2 text-base font-bold text-white">
-            <Pencil className="h-4 w-4 text-primary-300" /> Rename {items.length} files
+            <Pencil className="h-4 w-4 text-primary-300" /> {t("lib.bulkRename.title", { count: items.length })}
           </h3>
-          <button type="button" onClick={onClose} className="grid h-8 w-8 place-items-center rounded-lg text-gray-400 hover:bg-white/10 cursor-pointer" aria-label="Close">
+          <button type="button" onClick={onClose} className="grid h-8 w-8 place-items-center rounded-lg text-gray-400 hover:bg-white/10 cursor-pointer" aria-label={t("lib.bulkRename.close")}>
             <X className="h-4 w-4" />
           </button>
         </div>
 
         <div className="grid gap-3 border-b border-white/10 px-5 py-4 sm:grid-cols-2">
           <label className="sm:col-span-2">
-            <span className="mb-1 block text-[10px] font-black uppercase tracking-widest text-gray-500">New name pattern</span>
+            <span className="mb-1 block text-[10px] font-black uppercase tracking-widest text-gray-500">{t("lib.bulkRename.patternLabel")}</span>
             <input className={fieldClass} value={pattern} onChange={(e) => setPattern(e.target.value)} spellCheck={false} />
             <span className="mt-1 block text-[11px] text-gray-500">
-              <code className="text-primary-300">{"{name}"}</code> the current name · <code className="text-primary-300">{"{n}"}</code> a running number · <code className="text-primary-300">{"{date}"}</code> today
+              <code className="text-primary-300">{"{name}"}</code> {t("lib.bulkRename.patternHelp1")} · <code className="text-primary-300">{"{n}"}</code> {t("lib.bulkRename.patternHelp2")} · <code className="text-primary-300">{"{date}"}</code> {t("lib.bulkRename.patternHelp3")}
             </span>
           </label>
           <label>
-            <span className="mb-1 block text-[10px] font-black uppercase tracking-widest text-gray-500">Find in name</span>
-            <input className={fieldClass} value={find} onChange={(e) => setFind(e.target.value)} placeholder="optional" />
+            <span className="mb-1 block text-[10px] font-black uppercase tracking-widest text-gray-500">{t("lib.bulkRename.findLabel")}</span>
+            <input className={fieldClass} value={find} onChange={(e) => setFind(e.target.value)} placeholder={t("lib.bulkRename.findPlaceholder")} />
           </label>
           <label>
-            <span className="mb-1 block text-[10px] font-black uppercase tracking-widest text-gray-500">Replace with</span>
-            <input className={fieldClass} value={replace} onChange={(e) => setReplace(e.target.value)} placeholder="empty = remove it" />
+            <span className="mb-1 block text-[10px] font-black uppercase tracking-widest text-gray-500">{t("lib.bulkRename.replaceLabel")}</span>
+            <input className={fieldClass} value={replace} onChange={(e) => setReplace(e.target.value)} placeholder={t("lib.bulkRename.replacePlaceholder")} />
           </label>
           <label>
-            <span className="mb-1 block text-[10px] font-black uppercase tracking-widest text-gray-500">Numbering starts at</span>
+            <span className="mb-1 block text-[10px] font-black uppercase tracking-widest text-gray-500">{t("lib.bulkRename.startAt")}</span>
             <input type="number" min="0" className={fieldClass} value={start} onChange={(e) => setStart(e.target.value)} />
           </label>
           <label>
-            <span className="mb-1 block text-[10px] font-black uppercase tracking-widest text-gray-500">Digits (01 = 2)</span>
+            <span className="mb-1 block text-[10px] font-black uppercase tracking-widest text-gray-500">{t("lib.bulkRename.digits")}</span>
             <input type="number" min="1" max="6" className={fieldClass} value={pad} onChange={(e) => setPad(e.target.value)} />
           </label>
         </div>
@@ -94,7 +96,7 @@ export const LibraryBulkRenameModal = ({ items, onClose, onApply }) => {
                   className={`min-w-0 flex-1 truncate font-semibold ${r.clash ? "text-red-300" : r.changed ? "text-emerald-300" : "text-gray-600"}`}
                   title={r.to}
                 >
-                  {r.to || "(empty)"}
+                  {r.to || t("lib.bulkRename.emptyPreview")}
                 </span>
               </li>
             ))}
@@ -103,11 +105,11 @@ export const LibraryBulkRenameModal = ({ items, onClose, onApply }) => {
 
         <div className="flex items-center justify-between gap-3 border-t border-white/10 px-5 py-3">
           <span className="text-xs text-gray-500">
-            {hasClash ? "Two files would get the same name. Add {n} to tell them apart." : `${changes.length} of ${items.length} will change`}
+            {hasClash ? t("lib.bulkRename.clashWarning") : t("lib.bulkRename.willChange", { changes: changes.length, total: items.length })}
           </span>
           <div className="flex gap-2">
             <button type="button" onClick={onClose} className="h-9 rounded-lg px-4 text-sm font-bold text-gray-300 hover:bg-white/10 cursor-pointer">
-              Cancel
+              {t("lib.bulkRename.cancel")}
             </button>
             <button
               type="button"
@@ -116,7 +118,7 @@ export const LibraryBulkRenameModal = ({ items, onClose, onApply }) => {
               className="flex h-9 items-center gap-2 rounded-lg bg-primary-600 px-4 text-sm font-bold text-white hover:bg-primary-500 disabled:opacity-40 cursor-pointer"
             >
               {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-              Rename {changes.length}
+              {t("lib.bulkRename.applyBtn", { count: changes.length })}
             </button>
           </div>
         </div>

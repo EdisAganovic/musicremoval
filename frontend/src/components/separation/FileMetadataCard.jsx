@@ -1,20 +1,22 @@
 import React from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { useLanguage } from "../../i18n/LanguageContext";
 
 export const FileMetadataCard = ({ metadata }) => {
+  const { t } = useLanguage();
   if (!metadata) return null;
 
   const items = [
-    { label: "Duration", value: metadata.duration, icon: "🕒" },
+    { label: t("sep.v1.duration"), value: metadata.duration, icon: "🕒" },
     {
-      label: "Resolution",
+      label: t("sep.v1.resolution"),
       value: metadata.resolution,
       icon: "📺",
       hidden: !metadata.is_video,
     },
-    { label: "Audio Codec", value: metadata.audio_codec, icon: "🎵" },
+    { label: t("sep.v1.audioCodec"), value: metadata.audio_codec, icon: "🎵" },
     {
-      label: "Video Codec",
+      label: t("sep.v1.videoCodec"),
       value: metadata.video_codec,
       icon: "🎞️",
       hidden: !metadata.is_video,
@@ -40,7 +42,7 @@ export const FileMetadataCard = ({ metadata }) => {
                   <span>{item.label}</span>
                 </div>
                 <div className="text-xs font-black text-white truncate">
-                  {item.value || "Unknown"}
+                  {item.value || t("sep.v1.unknown")}
                 </div>
               </div>
             )

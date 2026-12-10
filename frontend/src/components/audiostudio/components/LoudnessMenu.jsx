@@ -1,20 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Gauge, Loader2 } from "lucide-react";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 const TARGET = -14;
 
-const verdict = (lufs) => {
-  if (lufs === null || lufs === undefined) return { text: "silent", color: "text-gray-500" };
-  const diff = lufs - TARGET;
-  if (Math.abs(diff) <= 1) return { text: "on target", color: "text-emerald-400" };
-  return diff > 0
-    ? { text: `${diff.toFixed(1)} dB too loud`, color: "text-amber-300" }
-    : { text: `${Math.abs(diff).toFixed(1)} dB too quiet`, color: "text-sky-300" };
-};
-
-// Measures how loud each track is and can bring every track to the same level in one go.
 export function LoudnessMenu({ tracks, onMeasure, onNormalize }) {
+  const { t } = useLanguage();
+  const verdict = (lufs) => {
+    if (lufs === null || lufs === undefined) return { text: t("st.loud.silent"), color: "text-gray-500" };
+    const diff = lufs - TARGET;
+    if (Math.abs(diff) <= 1) return { text: t("st.loud.onTarget"), color: "text-emerald-400" };
+    return diff > 0
+      ? { text: t("st.loud.tooLoud", { db: diff.toFixed(1) }), color: "text-amber-300" }
+      : { text: t("st.loud.tooQuiet", { db: Math.abs(diff).toFixed(1) }), color: "text-sky-300" };
+  };
   const [pos, setPos] = useState(null);
   const [rows, setRows] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -25,7 +25,7 @@ export function LoudnessMenu({ tracks, onMeasure, onNormalize }) {
 
   const measure = async () => {
     setBusy(true);
-    setProgress("Measuring…");
+    setProgress(t("st.loud.measuring"));
     try {
       setRows(await onMeasure());
     } catch {
@@ -61,7 +61,7 @@ export function LoudnessMenu({ tracks, onMeasure, onNormalize }) {
     const targets = (rows || []).filter((r) => r.lufs !== null && Math.abs(r.lufs - TARGET) > 1);
     setBusy(true);
     for (let i = 0; i < targets.length; i += 1) {
-      setProgress(`Normalizing ${i + 1} of ${targets.length}…`);
+      setProgress(t("st.loud.normalizing", { i: i + 1, total: targets.length }));
       await onNormalize(targets[i].track_id, "lufs");
     }
     setBusy(false);
@@ -78,29 +78,29 @@ export function LoudnessMenu({ tracks, onMeasure, onNormalize }) {
         onClick={toggle}
         disabled={!tracks.length}
         aria-expanded={open}
-        title="Loudness: see how loud each track is and level them all"
+        title={t("st.loud.btnTitle")}
         className="studio-transport-control flex items-center gap-1.5 rounded-xl border border-gray-700/60 bg-[#172038] px-2.5 py-1.5 text-xs font-semibold text-gray-300 hover:text-white disabled:opacity-40"
       >
         <Gauge className="h-3.5 w-3.5" />
-        <span>Loudness</span>
+        <span>{t("st.loud.btnLabel")}</span>
       </button>
       {open &&
         createPortal(
           <div
             ref={popRef}
             role="dialog"
-            aria-label="Track loudness"
+            aria-label={t("st.loud.dialogAria")}
             style={{ position: "fixed", left: pos.left, bottom: pos.bottom, width: 380, zIndex: 1000 }}
             className="rounded-lg border border-gray-600 bg-[#0b1220] p-3 shadow-2xl"
           >
             <div className="mb-2 flex items-center justify-between">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Loudness per track (goal {TARGET} LUFS)</span>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">{t("st.loud.header", { target: TARGET })}</span>
               {busy && <Loader2 className="h-3.5 w-3.5 animate-spin text-gray-400" />}
             </div>
             {rows === null || (busy && !rows.length) ? (
-              <p className="py-3 text-xs text-gray-400">{progress || "Measuring…"}</p>
+              <p className="py-3 text-xs text-gray-400">{progress || t("st.loud.measuring")}</p>
             ) : rows.length === 0 ? (
-              <p className="py-3 text-xs text-gray-400">Could not measure the tracks.</p>
+              <p className="py-3 text-xs text-gray-400">{t("st.loud.measureFailed")}</p>
             ) : (
               <ul className="space-y-1.5">
                 {rows.map((r) => {
@@ -116,7 +116,7 @@ export function LoudnessMenu({ tracks, onMeasure, onNormalize }) {
               </ul>
             )}
             <div className="mt-3 flex items-center justify-between gap-2 border-t border-gray-700/60 pt-2">
-              <span className="text-[11px] text-gray-500">{progress || (offTarget ? `${offTarget} track${offTarget > 1 ? "s" : ""} off target` : rows ? "All tracks on target" : "")}</span>
+              <span className="text-[11px] text-gray-500">{progress || (offTarget ? t("st.loud.offTarget", { count: offTarget, plural: offTarget > 1 ? "s" : "" }) : rows ? t("st.loud.allOnTarget") : "")}</span>
               <button
                 type="button"
                 onClick={normalizeAll}

@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Info } from "lucide-react";
 import { HELP } from "../utils/helpText";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 const WIDTH = 288;
 
 // Small "i" button that opens a plain-language explanation. Uses fixed positioning
 // so it is never clipped by scrolling containers or the track options dialog.
 export function InfoHint({ topic, className = "" }) {
+  const { t } = useLanguage();
   const help = HELP[topic];
   const [pos, setPos] = useState(null);
   const buttonRef = useRef(null);
@@ -61,9 +63,9 @@ export function InfoHint({ topic, className = "" }) {
         ref={buttonRef}
         type="button"
         onClick={toggle}
-        aria-label={`What is ${help.title}?`}
+        aria-label={t(`st.help.${topic}.title`)}
         aria-expanded={open}
-        title={`What is ${help.title}?`}
+        title={t(`st.help.${topic}.title`)}
         className={`inline-grid place-items-center w-5 h-5 shrink-0 rounded-full border border-gray-600 text-gray-400 hover:text-white hover:border-gray-400 hover:bg-white/10 ${open ? "bg-white/10 text-white" : ""} ${className}`}
       >
         <Info className="w-3 h-3" />
@@ -72,14 +74,14 @@ export function InfoHint({ topic, className = "" }) {
         <div
           ref={popRef}
           role="dialog"
-          aria-label={help.title}
+          aria-label={t(`st.help.${topic}.title`)}
           style={{ position: "fixed", left: pos.left, top: pos.top, bottom: pos.bottom, width: WIDTH, zIndex: 2147483647 }}
           className="rounded-lg border border-gray-600 bg-[#0b1220] p-3 text-left shadow-2xl"
         >
-          <div className="mb-1.5 text-xs font-bold text-white">{help.title}</div>
+          <div className="mb-1.5 text-xs font-bold text-white">{t(`st.help.${topic}.title`)}</div>
           <div className="space-y-1.5 text-[11px] leading-relaxed font-normal normal-case tracking-normal text-gray-300">
-            {help.body.map((line) => (
-              <p key={line}>{line}</p>
+            {help.body.map((_, i) => (
+              <p key={i}>{t(`st.help.${topic}.b${i + 1}`)}</p>
             ))}
           </div>
         </div>

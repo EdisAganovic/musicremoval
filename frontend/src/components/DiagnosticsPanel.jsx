@@ -12,6 +12,7 @@ import {
     Activity, Check, X, AlertTriangle, Loader2, Cpu, HardDrive,
     Package, Zap, Play, Copy, ChevronDown, ChevronRight, RefreshCw
 } from 'lucide-react';
+import { useLanguage } from '../i18n/LanguageContext';
 
 const StatusBadge = ({ status }) => {
     if (status === true || status === 'ok' || status === 'completed') {
@@ -79,6 +80,7 @@ const InfoRow = ({ label, value, mono = false, status }) => (
 
 
 const DiagnosticsPanel = ({ onClose }) => {
+    const { t } = useLanguage();
     const [healthData, setHealthData] = useState(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
@@ -100,7 +102,7 @@ const DiagnosticsPanel = ({ onClose }) => {
                 setShowCpuWarning(true);
             }
         } catch (err) {
-            setError(err.response?.data?.detail || err.message || 'Failed to fetch diagnostics');
+            setError(err.response?.data?.detail || err.message || t('diag.fetchFailed'));
         } finally {
             setLoading(false);
         }
@@ -246,8 +248,8 @@ const DiagnosticsPanel = ({ onClose }) => {
                             <Activity className="w-6 h-6 text-amber-400" />
                         </div>
                         <div>
-                            <h3 className="text-lg font-bold text-white">System Diagnostics</h3>
-                            <p className="text-xs text-gray-500">Debug Demucs, CUDA, FFmpeg, and system health</p>
+                            <h3 className="text-lg font-bold text-white">{t('diag.title')}</h3>
+                            <p className="text-xs text-gray-500">{t('diag.subtitle')}</p>
                         </div>
                     </div>
                     <div className="flex items-center space-x-2">
@@ -258,10 +260,10 @@ const DiagnosticsPanel = ({ onClose }) => {
                                 ? 'bg-emerald-600/20 text-emerald-400'
                                 : 'bg-dark-800 hover:bg-dark-700 text-gray-400 hover:text-white border border-white/10'
                                 }`}
-                            title="Copy full report to clipboard"
+                            title={t('diag.copyTitle')}
                         >
                             <Copy className="w-3.5 h-3.5" />
-                            <span>{copied ? 'Copied!' : 'Copy Report'}</span>
+                            <span>{copied ? t('diag.copied') : t('diag.copyReport')}</span>
                         </button>
                         <button
                             onClick={runHealthCheck}
@@ -269,7 +271,7 @@ const DiagnosticsPanel = ({ onClose }) => {
                             className="px-3 py-1.5 bg-dark-800 hover:bg-dark-700 text-gray-400 hover:text-white rounded-lg text-xs font-bold transition-all flex items-center space-x-1.5 border border-white/10"
                         >
                             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-                            <span>Refresh</span>
+                            <span>{t('diag.refresh')}</span>
                         </button>
                         <button
                             onClick={onClose}
@@ -286,9 +288,9 @@ const DiagnosticsPanel = ({ onClose }) => {
                         <div className="flex flex-col items-center justify-center py-16 space-y-3">
                             <div className="flex items-center">
                                 <Loader2 className="w-8 h-8 text-amber-400 animate-spin" />
-                                <span className="ml-3 text-gray-400">Running diagnostics...</span>
+                                <span className="ml-3 text-gray-400">{t('diag.running')}</span>
                             </div>
-                            <p className="text-[10px] text-gray-600">CUDA and Demucs checks may take up to 20 seconds on slower machines</p>
+                            <p className="text-[10px] text-gray-600">{t('diag.runningHint')}</p>
                         </div>
                     )}
 
@@ -296,7 +298,7 @@ const DiagnosticsPanel = ({ onClose }) => {
                         <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-4 flex items-start space-x-3">
                             <AlertTriangle className="w-5 h-5 text-red-400 flex-shrink-0 mt-0.5" />
                             <div>
-                                <p className="text-red-300 font-medium text-sm">Diagnostics Failed</p>
+                                <p className="text-red-300 font-medium text-sm">{t('diag.failed')}</p>
                                 <p className="text-red-400/70 text-xs mt-1">{error}</p>
                             </div>
                         </div>
@@ -315,14 +317,14 @@ const DiagnosticsPanel = ({ onClose }) => {
                                 <div className="space-y-0">
                                     {healthData.cuda?.timed_out && (
                                         <div className="mb-2 p-2 bg-orange-500/10 border border-orange-500/20 rounded-lg">
-                                            <p className="text-xs text-orange-400"><AlertTriangle className="w-3 h-3 inline mr-1" />CUDA check timed out. PyTorch import is very slow on this machine. Try restarting the backend and running diagnostics again.</p>
+                                            <p className="text-xs text-orange-400"><AlertTriangle className="w-3 h-3 inline mr-1" />{t('diag.cudaTimedOut')}</p>
                                         </div>
                                     )}
-                                    <InfoRow label="CUDA Available" value={healthData.cuda?.timed_out ? 'Check timed out' : healthData.cuda?.available ? 'Yes ✓' : 'No ✗'} status={healthData.cuda?.timed_out ? 'timeout' : healthData.cuda?.available} />
-                                    <InfoRow label="PyTorch Version" value={healthData.cuda?.torch_version} mono />
-                                    <InfoRow label="CUDA Version" value={healthData.cuda?.torch_cuda_version || 'N/A'} mono />
-                                    <InfoRow label="cuDNN Version" value={healthData.cuda?.cudnn_version || 'N/A'} mono />
-                                    <InfoRow label="cuDNN Enabled" value={healthData.cuda?.cudnn_enabled ? 'Yes' : 'No'} />
+                                    <InfoRow label={t('diag.cudaAvailable')} value={healthData.cuda?.timed_out ? t('diag.timedOutValue') : healthData.cuda?.available ? t('diag.yesCheck') : t('diag.noCross')} status={healthData.cuda?.timed_out ? 'timeout' : healthData.cuda?.available} />
+                                    <InfoRow label={t('diag.pytorchVersion')} value={healthData.cuda?.torch_version} mono />
+                                    <InfoRow label={t('diag.cudaVersion')} value={healthData.cuda?.torch_cuda_version || 'N/A'} mono />
+                                    <InfoRow label={t('diag.cudnnVersion')} value={healthData.cuda?.cudnn_version || 'N/A'} mono />
+                                    <InfoRow label={t('diag.cudnnEnabled')} value={healthData.cuda?.cudnn_enabled ? t('diag.yes') : t('diag.no')} />
 
                                     {healthData.cuda?.devices?.map(dev => (
                                         <div key={dev.index} className="mt-2 p-2 bg-dark-900/50 rounded-lg border border-white/5">
@@ -336,7 +338,7 @@ const DiagnosticsPanel = ({ onClose }) => {
                                     ))}
 
                                     {healthData.cuda?.memory_allocated_gb !== undefined && (
-                                        <InfoRow label="Memory Allocated" value={`${healthData.cuda.memory_allocated_gb} GB`} mono />
+                                        <InfoRow label={t('diag.memoryAllocated')} value={`${healthData.cuda.memory_allocated_gb} GB`} mono />
                                     )}
 
                                     {healthData.cuda?.hint && (
@@ -352,16 +354,16 @@ const DiagnosticsPanel = ({ onClose }) => {
                                     {!healthData.cuda?.available && (
                                         <div className="mt-2 p-3 bg-red-500/10 border border-red-500/20 rounded-lg space-y-2">
                                             <div className="flex items-center justify-between">
-                                                <p className="text-xs text-red-400 font-bold">⚠️ GPU Acceleration Disabled (CPU Mode)</p>
+                                                <p className="text-xs text-red-400 font-bold">{t('diag.cpuModeTitle')}</p>
                                                 <button
                                                     onClick={() => setShowCpuWarning(true)}
                                                     className="px-2 py-0.5 bg-red-500/20 hover:bg-red-500/30 text-red-400 text-[10px] font-bold rounded border border-red-500/30 transition-all underline decoration-red-500/30 underline-offset-2"
                                                 >
-                                                    View GPU Fix
+                                                    {t('diag.viewGpuFix')}
                                                 </button>
                                             </div>
                                             <p className="text-[10px] text-red-400/80 leading-relaxed">
-                                                Demucs will run on your CPU, which is up to 50x slower than a GPU. If you have an NVIDIA card, you should install the CUDA version of PyTorch.
+                                                {t('diag.cpuModeDesc')}
                                             </p>
                                         </div>
                                     )}
@@ -370,15 +372,15 @@ const DiagnosticsPanel = ({ onClose }) => {
 
                             {/* Demucs Import */}
                             <CollapsibleSection
-                                title="Demucs Module"
+                                title={t('diag.demucsModule')}
                                 icon={Activity}
                                 iconColor={healthData.demucs_import?.timed_out ? 'text-orange-400' : healthData.demucs_import?.importable ? 'text-emerald-400' : 'text-red-400'}
                                 status={healthData.demucs_import?.timed_out ? 'timeout' : healthData.demucs_import?.importable}
                             >
-                                <InfoRow label="Importable" value={healthData.demucs_import?.importable ? 'Yes ✓' : 'No ✗'} status={healthData.demucs_import?.importable} />
-                                <InfoRow label="demucs.separate" value={healthData.demucs_import?.separate_importable ? 'Yes ✓' : 'No ✗'} status={healthData.demucs_import?.separate_importable} />
+                                <InfoRow label={t('diag.importable')} value={healthData.demucs_import?.importable ? t('diag.yesCheck') : t('diag.noCross')} status={healthData.demucs_import?.importable} />
+                                <InfoRow label="demucs.separate" value={healthData.demucs_import?.separate_importable ? t('diag.yesCheck') : t('diag.noCross')} status={healthData.demucs_import?.separate_importable} />
                                 {healthData.demucs_import?.location && (
-                                    <InfoRow label="Location" value={healthData.demucs_import.location} mono />
+                                    <InfoRow label={t('diag.location')} value={healthData.demucs_import.location} mono />
                                 )}
                                 {healthData.demucs_import?.error && (
                                     <div className="mt-2 p-2 bg-red-500/10 border border-red-500/20 rounded-lg">
@@ -394,7 +396,7 @@ const DiagnosticsPanel = ({ onClose }) => {
 
                             {/* Packages */}
                             <CollapsibleSection
-                                title="Package Versions"
+                                title={t('diag.packageVersions')}
                                 icon={Package}
                                 iconColor="text-blue-400"
                                 defaultOpen={false}
@@ -414,27 +416,27 @@ const DiagnosticsPanel = ({ onClose }) => {
 
                             {/* System Info */}
                             <CollapsibleSection
-                                title="System"
+                                title={t('diag.system')}
                                 icon={Cpu}
                                 iconColor="text-purple-400"
                                 defaultOpen={false}
                             >
-                                <InfoRow label="OS" value={`${healthData.system?.os} ${healthData.system?.os_release}`} />
-                                <InfoRow label="Architecture" value={healthData.system?.architecture} />
+                                <InfoRow label={t('diag.os')} value={`${healthData.system?.os} ${healthData.system?.os_release}`} />
+                                <InfoRow label={t('diag.architecture')} value={healthData.system?.architecture} />
                                 <InfoRow label="Python" value={healthData.system?.python_version?.split(' ')[0]} mono />
-                                <InfoRow label="CPU Cores" value={healthData.system?.cpu_count} />
+                                <InfoRow label={t('diag.cpuCores')} value={healthData.system?.cpu_count} />
                                 {healthData.system?.ram_total_gb && (
                                     <>
-                                        <InfoRow label="RAM Total" value={`${healthData.system.ram_total_gb} GB`} />
-                                        <InfoRow label="RAM Available" value={`${healthData.system.ram_available_gb} GB`}
+                                        <InfoRow label={t('diag.ramTotal')} value={`${healthData.system.ram_total_gb} GB`} />
+                                        <InfoRow label={t('diag.ramAvailable')} value={`${healthData.system.ram_available_gb} GB`}
                                             status={healthData.system.ram_available_gb < 2 ? 'warn' : true}
                                         />
-                                        <InfoRow label="RAM Used" value={`${healthData.system.ram_percent_used}%`}
+                                        <InfoRow label={t('diag.ramUsed')} value={`${healthData.system.ram_percent_used}%`}
                                             status={healthData.system.ram_percent_used > 90 ? 'warn' : true}
                                         />
                                     </>
                                 )}
-                                <InfoRow label="Working Dir" value={healthData.system?.cwd} mono />
+                                <InfoRow label={t('diag.workingDir')} value={healthData.system?.cwd} mono />
                             </CollapsibleSection>
 
                             {/* FFmpeg */}
@@ -445,9 +447,9 @@ const DiagnosticsPanel = ({ onClose }) => {
                                 status={healthData.ffmpeg?.exists}
                                 defaultOpen={false}
                             >
-                                <InfoRow label="Path" value={healthData.ffmpeg?.path} mono />
-                                <InfoRow label="Exists" value={healthData.ffmpeg?.exists ? 'Yes' : 'No'} status={healthData.ffmpeg?.exists} />
-                                <InfoRow label="Version" value={healthData.ffmpeg?.version} mono />
+                                <InfoRow label={t('diag.path')} value={healthData.ffmpeg?.path} mono />
+                                <InfoRow label={t('diag.exists')} value={healthData.ffmpeg?.exists ? t('diag.yes') : t('diag.no')} status={healthData.ffmpeg?.exists} />
+                                <InfoRow label={t('diag.version')} value={healthData.ffmpeg?.version} mono />
                                 {healthData.ffmpeg?.error && (
                                     <div className="mt-2 p-2 bg-red-500/10 border border-red-500/20 rounded-lg">
                                         <p className="text-xs text-red-400 font-mono">{healthData.ffmpeg.error}</p>
@@ -457,7 +459,7 @@ const DiagnosticsPanel = ({ onClose }) => {
 
                             {/* Disk Space */}
                             <CollapsibleSection
-                                title="Disk Space"
+                                title={t('diag.diskSpace')}
                                 icon={HardDrive}
                                 iconColor="text-cyan-400"
                                 defaultOpen={false}
@@ -478,7 +480,7 @@ const DiagnosticsPanel = ({ onClose }) => {
                                                     />
                                                 </div>
                                                 <span className="text-[10px] text-gray-400 font-mono flex-shrink-0">
-                                                    {info.free_gb} GB free / {info.total_gb} GB
+                                                    {t('diag.diskFree', { free: info.free_gb, total: info.total_gb })}
                                                 </span>
                                             </div>
                                         )}
@@ -488,19 +490,19 @@ const DiagnosticsPanel = ({ onClose }) => {
 
                             {/* Model Files */}
                             <CollapsibleSection
-                                title="Model Files"
+                                title={t('diag.modelFiles')}
                                 icon={Package}
                                 iconColor="text-orange-400"
                                 defaultOpen={false}
                                 status={healthData.models?.pretrained_dir_exists}
                             >
-                                <InfoRow label="Pretrained Dir" value={healthData.models?.pretrained_dir_exists ? 'Exists' : 'Missing'} status={healthData.models?.pretrained_dir_exists} />
-                                <InfoRow label="Files in pretrained/" value={healthData.models?.total_files || 0} />
-                                <InfoRow label="Torch Hub Cache" value={healthData.models?.torch_hub_exists ? 'Exists' : 'Missing'} status={healthData.models?.torch_hub_exists ? true : 'warn'} />
+                                <InfoRow label={t('diag.pretrainedDir')} value={healthData.models?.pretrained_dir_exists ? t('diag.existsLabel') : t('diag.missingLabel')} status={healthData.models?.pretrained_dir_exists} />
+                                <InfoRow label={t('diag.filesInPretrained')} value={healthData.models?.total_files || 0} />
+                                <InfoRow label={t('diag.torchHubCache')} value={healthData.models?.torch_hub_exists ? t('diag.existsLabel') : t('diag.missingLabel')} status={healthData.models?.torch_hub_exists ? true : 'warn'} />
 
                                 {healthData.models?.hub_files?.length > 0 && (
                                     <div className="mt-2 space-y-1">
-                                        <p className="text-[10px] text-gray-500 font-bold uppercase">Cached Models:</p>
+                                        <p className="text-[10px] text-gray-500 font-bold uppercase">{t('diag.cachedModels')}</p>
                                         {healthData.models.hub_files.map((f, i) => (
                                             <div key={i} className="flex justify-between text-[10px] text-gray-400 py-0.5">
                                                 <span className="font-mono truncate mr-2">{f.name}</span>
@@ -519,8 +521,8 @@ const DiagnosticsPanel = ({ onClose }) => {
                                             <Play className="w-5 h-5 text-amber-400" />
                                         </div>
                                         <div>
-                                            <h4 className="text-white font-bold text-sm">Live Demucs Test</h4>
-                                            <p className="text-[10px] text-gray-500">Generates a 5-second tone and runs Demucs separation</p>
+                                            <h4 className="text-white font-bold text-sm">{t('diag.liveDemucsTest')}</h4>
+                                            <p className="text-[10px] text-gray-500">{t('diag.liveDemucsDesc')}</p>
                                         </div>
                                     </div>
                                     <button
@@ -534,12 +536,12 @@ const DiagnosticsPanel = ({ onClose }) => {
                                         {testRunning ? (
                                             <>
                                                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                                <span>Running...</span>
+                                                <span>{t('diag.runningBtn')}</span>
                                             </>
                                         ) : (
                                             <>
                                                 <Play className="w-3.5 h-3.5" />
-                                                <span>Run Test</span>
+                                                <span>{t('diag.runTest')}</span>
                                             </>
                                         )}
                                     </button>
@@ -557,14 +559,14 @@ const DiagnosticsPanel = ({ onClose }) => {
                                         <div className="flex items-center space-x-2 mb-2">
                                             <StatusBadge status={testResult.success ? 'completed' : 'failed'} />
                                             <span className={`text-sm font-bold ${testResult.success ? 'text-emerald-400' : 'text-red-400'}`}>
-                                                {testResult.success ? 'Demucs is working!' : 'Demucs test failed'}
+                                                {testResult.success ? t('diag.demucsWorking') : t('diag.demucsTestFailed')}
                                             </span>
                                         </div>
 
                                         {testResult.elapsed_seconds && (
                                             <p className="text-xs text-gray-400">
-                                                Processing time: <span className="text-white font-mono">{testResult.elapsed_seconds}s</span>
-                                                {testResult.device && <> on <span className="text-primary-400">{testResult.device}</span></>}
+                                                {t('diag.processingTime')} <span className="text-white font-mono">{testResult.elapsed_seconds}s</span>
+                                                {testResult.device && <> {t('diag.onDevice')} <span className="text-primary-400">{testResult.device}</span></>}
                                             </p>
                                         )}
 
@@ -617,7 +619,7 @@ const DiagnosticsPanel = ({ onClose }) => {
                                     <div className="p-2 bg-red-500/20 rounded-lg">
                                         <AlertTriangle className="w-6 h-6 text-red-400" />
                                     </div>
-                                    <h3 className="text-lg font-bold text-white">GPU Acceleration Fix</h3>
+                                    <h3 className="text-lg font-bold text-white">{t('diag.gpuFixTitle')}</h3>
                                 </div>
                                 <button onClick={() => setShowCpuWarning(false)} className="p-2 hover:bg-white/10 rounded-lg text-gray-400 hover:text-white transition-all">
                                     <X className="w-5 h-5" />
@@ -626,18 +628,17 @@ const DiagnosticsPanel = ({ onClose }) => {
 
                             <div className="p-6 space-y-4">
                                 <p className="text-sm text-gray-300">
-                                    We detected that <span className="text-red-400 font-bold">PyTorch (CPU version)</span> is installed.
-                                    This makes audio separation extremely slow.
+                                    {t('diag.gpuFixDetected')}
                                 </p>
 
                                 <div className="space-y-4">
                                     <div className="p-4 bg-emerald-500/10 border border-emerald-500/20 rounded-xl space-y-2">
                                         <p className="text-xs font-bold text-emerald-400 flex items-center">
                                             <Zap className="w-3.5 h-3.5 mr-2" />
-                                            Automated Method (Recommended)
+                                            {t('diag.gpuFixAutoTitle')}
                                         </p>
                                         <p className="text-[10px] text-emerald-400/80">
-                                            We've created a script to do this for you. Open your project folder and run:
+                                            {t('diag.gpuFixAutoDesc')}
                                         </p>
                                         <div className="bg-black/40 rounded-lg p-2 border border-white/5 font-mono text-center">
                                             <code className="text-xs text-white">GPU Fix.bat</code>
@@ -646,11 +647,11 @@ const DiagnosticsPanel = ({ onClose }) => {
 
                                     <div className="relative py-2">
                                         <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-white/5"></div></div>
-                                        <div className="relative flex justify-center text-[10px] uppercase"><span className="bg-dark-900 px-2 text-gray-600 font-bold tracking-widest">Or Manual Method</span></div>
+                                        <div className="relative flex justify-center text-[10px] uppercase"><span className="bg-dark-900 px-2 text-gray-600 font-bold tracking-widest">{t('diag.gpuFixOrManual')}</span></div>
                                     </div>
 
                                     <div className="space-y-2">
-                                        <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Step 1: Uninstall CPU version</p>
+                                        <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">{t('diag.gpuFixStep1')}</p>
                                         <div className="bg-black/40 rounded-lg p-3 border border-white/5 relative group">
                                             <code className="text-xs text-primary-400 font-mono block break-all">
                                                 uv pip uninstall torch torchvision torchaudio
@@ -665,7 +666,7 @@ const DiagnosticsPanel = ({ onClose }) => {
                                     </div>
 
                                     <div className="space-y-2">
-                                        <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Step 2: Install GPU version (CUDA 12.8)</p>
+                                        <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">{t('diag.gpuFixStep2')}</p>
                                         <div className="bg-black/40 rounded-lg p-3 border border-white/5 relative group font-mono">
                                             <code className="text-xs text-emerald-400 block break-all">
                                                 uv pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
@@ -677,7 +678,7 @@ const DiagnosticsPanel = ({ onClose }) => {
                                                 <Copy className="w-3.5 h-3.5 text-gray-400" />
                                             </button>
                                         </div>
-                                        <p className="text-[10px] text-gray-500 italic">Note: Replace <span className="text-white">cu128</span> with your specific CUDA version if different (e.g., cu118, cu121).</p>
+                                        <p className="text-[10px] text-gray-500 italic">{t('diag.gpuFixNote')}</p>
                                     </div>
                                 </div>
 
@@ -686,7 +687,7 @@ const DiagnosticsPanel = ({ onClose }) => {
                                         onClick={() => setShowCpuWarning(false)}
                                         className="px-6 py-2 bg-dark-800 hover:bg-dark-700 text-white rounded-xl text-sm font-bold transition-all border border-white/10"
                                     >
-                                        Dismiss
+                                        {t('diag.dismiss')}
                                     </button>
                                 </div>
                             </div>

@@ -1,5 +1,6 @@
 import React from "react";
 import { Sparkles, Layers, Sliders, Music, Mic } from "lucide-react";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 export function SeparationPassModal({
   show,
@@ -21,6 +22,7 @@ export function SeparationPassModal({
   handleRunPass,
   passRunning
 }) {
+  const { t } = useLanguage();
   if (!show) return null;
 
   return (
@@ -28,14 +30,14 @@ export function SeparationPassModal({
       <div className="bg-[#0f172a] border border-amber-500/40 rounded-2xl w-full max-w-lg p-6 shadow-2xl space-y-5 text-gray-200 animate-in fade-in zoom-in duration-200">
         <div className="flex justify-between items-center border-b border-gray-800 pb-3">
           <h3 className="text-lg font-bold text-white flex items-center gap-2">
-            <Sparkles className="w-5 h-5 text-amber-400" /> Run AI Stem Separation Pass
+            <Sparkles className="w-5 h-5 text-amber-400" /> {t("st.modal.passTitle")}
           </h3>
           <button onClick={onClose} className="text-gray-400 hover:text-white text-xl">✕</button>
         </div>
 
         <div className="space-y-4">
           <div>
-            <label className="text-xs font-semibold text-gray-400 block mb-1">Pass Name / Label</label>
+            <label className="text-xs font-semibold text-gray-400 block mb-1">{t("st.modal.passLabel")}</label>
             <input
               type="text"
               value={passName}
@@ -45,35 +47,35 @@ export function SeparationPassModal({
           </div>
 
           <div>
-            <label className="text-xs font-semibold text-gray-400 block mb-1">AI Separation Model</label>
+            <label className="text-xs font-semibold text-gray-400 block mb-1">{t("st.modal.passModel")}</label>
             <select
               value={passModel}
               onChange={(e) => setPassModel(e.target.value)}
               className="w-full bg-[#1e293b] border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500"
             >
-              <option value="tiger">⚡ TIGER AI (3-Stem: Dialogue/Sound effects/Music - Fastest & Best for TV/Cartoons)</option>
-              <option value="roformer">👑 Mel-Band Roformer (State-of-the-Art Music/Vocal Bleed Removal)</option>
-              <option value="demucs">🎸 Demucs v4 HT (High Fidelity 4-Stem/6-Stem Multi-Band)</option>
-              <option value="spleeter">⚡ Spleeter Classic (Fast 2/4/5 Stems)</option>
+              <option value="tiger">{t("st.modal.passTiger")}</option>
+              <option value="roformer">{t("st.modal.passRoformer")}</option>
+              <option value="demucs">{t("st.modal.passDemucs")}</option>
+              <option value="spleeter">{t("st.modal.passSpleeter")}</option>
             </select>
           </div>
 
           {passModel === "tiger" && (
             <div className="p-3 bg-amber-950/20 border border-amber-900/40 rounded-xl space-y-3">
-              <div className="text-xs font-semibold text-amber-300">TIGER Model Options</div>
+              <div className="text-xs font-semibold text-amber-300">{t("st.modal.tigerOpts")}</div>
               <div>
-                <label className="text-xs text-gray-400 block mb-1">Target Mode</label>
+                <label className="text-xs text-gray-400 block mb-1">{t("st.modal.targetMode")}</label>
                 <select
                   value={passTigerTarget}
                   onChange={(e) => setPassTigerTarget(e.target.value)}
                   className="w-full bg-[#1e293b] border border-gray-700 rounded-lg px-3 py-1.5 text-xs text-white"
                 >
-                  <option value="dialogue_sfx">Dialogue + sound effects (remove music)</option>
-                  <option value="all">Full 3-way split (Dialogue, Sound effects, Music)</option>
+                  <option value="dialogue_sfx">{t("st.modal.tigerMode1")}</option>
+                  <option value="all">{t("st.modal.tigerMode2")}</option>
                 </select>
               </div>
               <div>
-                <label className="text-xs text-gray-400 block mb-1">Window Overlap ({passTigerOverlap}%)</label>
+                <label className="text-xs text-gray-400 block mb-1">{t("st.modal.windowOverlap", { pct: passTigerOverlap })}</label>
                 <input
                   type="range"
                   min="25"
@@ -89,7 +91,7 @@ export function SeparationPassModal({
 
           {passModel === "roformer" && (
             <div className="p-3 bg-cyan-950/20 border border-cyan-900/40 rounded-xl space-y-3">
-              <div className="text-xs font-semibold text-cyan-300">Mel-Band Roformer Checkpoint</div>
+              <div className="text-xs font-semibold text-cyan-300">{t("st.modal.roformerCheckpoint")}</div>
               <select
                 value={passRoformerModel}
                 onChange={(e) => setPassRoformerModel(e.target.value)}
@@ -103,29 +105,29 @@ export function SeparationPassModal({
 
           {passModel === "demucs" && (
             <div className="p-3 bg-indigo-950/20 border border-indigo-900/40 rounded-xl space-y-3">
-              <div className="text-xs font-semibold text-indigo-300">Demucs Stem Count</div>
+              <div className="text-xs font-semibold text-indigo-300">{t("st.modal.demucsStemCount")}</div>
               <select
                 value={passDemucsStems}
                 onChange={(e) => setPassDemucsStems(Number(e.target.value))}
                 className="w-full bg-[#1e293b] border border-gray-700 rounded-lg px-3 py-1.5 text-xs text-white"
               >
-                <option value={4}>4 Stems (Vocals, Drums, Bass, Other)</option>
-                <option value={6}>6 Stems (Vocals, Drums, Bass, Other, Guitar, Piano)</option>
+                <option value={4}>{t("st.modal.demucs4")}</option>
+                <option value={6}>{t("st.modal.demucs6")}</option>
               </select>
             </div>
           )}
 
           {passModel === "spleeter" && (
             <div className="p-3 bg-purple-950/20 border border-purple-900/40 rounded-xl space-y-3">
-              <div className="text-xs font-semibold text-purple-300">Spleeter Stems</div>
+              <div className="text-xs font-semibold text-purple-300">{t("st.modal.spleeterStems")}</div>
               <select
                 value={passSpleeterStems}
                 onChange={(e) => setPassSpleeterStems(Number(e.target.value))}
                 className="w-full bg-[#1e293b] border border-gray-700 rounded-lg px-3 py-1.5 text-xs text-white"
               >
-                <option value={2}>2 Stems (Vocals + Accompaniment)</option>
-                <option value={4}>4 Stems (Vocals, Drums, Bass, Other)</option>
-                <option value={5}>5 Stems (Vocals, Drums, Bass, Piano, Other)</option>
+                <option value={2}>{t("st.modal.spleeter2")}</option>
+                <option value={4}>{t("st.modal.spleeter4")}</option>
+                <option value={5}>{t("st.modal.spleeter5")}</option>
               </select>
             </div>
           )}
@@ -136,7 +138,7 @@ export function SeparationPassModal({
             onClick={onClose}
             className="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded-lg text-sm transition"
           >
-            Cancel
+            {t("st.modal.cancel")}
           </button>
           <button
             onClick={handleRunPass}

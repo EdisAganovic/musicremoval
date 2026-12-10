@@ -22,8 +22,10 @@ import { TrackWaveform } from "./audiostudio/components/TrackWaveform";
 import { MinimapScrollbar } from "./audiostudio/components/MinimapScrollbar";
 import { StudioToolbar } from "./audiostudio/components/StudioToolbar";
 import { StudioModals } from "./audiostudio/modals/StudioModals";
+import { useLanguage } from "../i18n/LanguageContext";
 
 function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitialFile, initialProjectId = null, onClearInitialProject }) {
+  const { t } = useLanguage();
   // -------------------------------------------------------------
   // STATE MANAGEMENT
   // -------------------------------------------------------------
@@ -341,7 +343,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
           await Promise.all(proj.tracks.slice(i, i + batchSize).map((t) => loadTrackAudio(t)));
         }
       }
-      showNotification(`📁 Opened project: ${proj.name}`);
+      showNotification(t("st.app.openedProject", { name: proj.name }));
     } catch (_err) {
       setError("Failed to load project details");
     } finally {
@@ -389,7 +391,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
         if (created?.id) {
           setProjects((prev) => [created, ...prev.filter((p) => p.id !== created.id)]);
           await handleSelectProject(created.id);
-          showNotification(`🎚️ Opened in Audio Studio: ${projectName}`);
+          showNotification(t("st.app.openedInStudio", { name: projectName }));
         }
       } catch (_err) {
         showNotification("❌ Failed to open file in Audio Studio");
@@ -674,7 +676,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
   const handleDeleteProject = useCallback(async (projId, projName) => {
     if (!projId) return;
     const confirmName = projName || "this project";
-    if (!window.confirm(`Are you sure you want to delete "${confirmName}"?\nAll audio stems and cuts in this project will be permanently removed.`)) {
+    if (!window.confirm(t("st.app.deleteConfirm", { name: confirmName }))) {
       return;
     }
     setLoading(true);
@@ -723,7 +725,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
       setShowCreateModal(false);
       await fetchProjects();
       await handleSelectProject(newP.id);
-      showNotification("🎉 Created multi-pass audio project!");
+      showNotification(t("st.app.createdProject"));
     } catch (_err) {
       setError("Failed to create project");
     } finally {
@@ -788,7 +790,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
   const handleExportMix = useCallback(async () => {
     if (!activeProject) return;
     setIsRendering(true);
-    setRenderProgress("Rendering master mixdown WAV & AAC...");
+    setRenderProgress(t("st.app.renderingMix"));
     try {
       const res = await axios.post(`${BACKEND_URL}/api/project/${activeProject.id}/render-mix`);
       setExportPreviewData({
@@ -811,7 +813,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
   const handleRemuxVideo = useCallback(async () => {
     if (!activeProject) return;
     setIsRendering(true);
-    setRenderProgress("Remuxing high-definition video with clean audio...");
+    setRenderProgress(t("st.app.remuxingVideo"));
     try {
       const res = await axios.post(`${BACKEND_URL}/api/project/${activeProject.id}/remux-video`);
       setExportPreviewData({
@@ -1076,7 +1078,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
               )}
             </div>
           )}
-          {!activeProject && <div className="studio-empty"><div className="studio-empty-icon"><Layers size={30} /></div><span className="studio-eyebrow">YOUR AUDIO, LAYER BY LAYER</span><h2>A better mix starts here.</h2><p>Create a project, stack separation passes, and shape each stem in one timeline.</p><button onClick={() => setShowCreateModal(true)}><Plus size={16} /> Create a project</button><span className="studio-empty-note">Demucs · Spleeter · Roformer · TIGER</span></div>}
+          {!activeProject && <div className="studio-empty"><div className="studio-empty-icon"><Layers size={30} /></div><span className="studio-eyebrow">{t("st.empty.eyebrow")}</span><h2>{t("st.empty.title")}</h2><p>{t("st.empty.desc")}</p><button onClick={() => setShowCreateModal(true)}><Plus size={16} /> {t("st.empty.createBtn")}</button><span className="studio-empty-note">Demucs · Spleeter · Roformer · TIGER</span></div>}
         </div>
       </div>
 

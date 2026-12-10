@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { SORT_OPTIONS } from "./libraryUtils.js";
 import { LibraryFilterChips } from "./LibraryFilterChips.jsx";
+import { useLanguage } from "../../i18n/LanguageContext";
 
 export const LibraryToolbar = ({
   sidebarOpen,
@@ -37,6 +38,7 @@ export const LibraryToolbar = ({
   tagFilter,
   setTagFilter,
 }) => {
+  const { t } = useLanguage();
   return (
     <>
       {/* Top Control Bar & Breadcrumbs */}
@@ -48,10 +50,10 @@ export const LibraryToolbar = ({
               type="button"
               onClick={() => setSidebarOpen(true)}
               className="px-3 py-1.5 bg-dark-800 hover:bg-dark-700 text-gray-300 hover:text-white rounded-xl border border-white/10 text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
-              title="Show Folders Sidebar"
+              title={t("lib.toolbar.showFolders")}
             >
               <PanelLeftOpen className="w-4 h-4 text-primary-400" />
-              <span>Folders</span>
+              <span>{t("lib.sidebar.folders")}</span>
             </button>
           )}
 
@@ -62,10 +64,10 @@ export const LibraryToolbar = ({
                 setSelectedFolder((prev) => ({ ...prev, subfolder: null }))
               }
               className="px-2.5 py-1.5 bg-primary-600/20 hover:bg-primary-600/30 text-primary-300 rounded-xl text-xs font-bold transition-all flex items-center gap-1 border border-primary-500/30 shadow-sm cursor-pointer"
-              title="Back to root folders"
+              title={t("lib.toolbar.backToRoot")}
             >
               <ChevronLeft className="w-3.5 h-3.5" />
-              <span>Back to Folders</span>
+              <span>{t("lib.toolbar.backToFolders")}</span>
             </button>
           )}
 
@@ -78,13 +80,13 @@ export const LibraryToolbar = ({
               }
               className="text-gray-400 hover:text-white font-medium transition-colors cursor-pointer"
             >
-              Library
+              {t("lib.toolbar.library")}
             </button>
             <ChevronRight className="w-3.5 h-3.5 text-gray-600" />
             {selectedFolder.category === "all" &&
             selectedFolder.subfolder === null ? (
               <span className="px-2 py-0.5 bg-primary-500/10 text-primary-300 rounded-md font-bold border border-primary-500/20">
-                Root Files
+                {t("lib.sidebar.rootFiles")}
               </span>
             ) : (
               <>
@@ -103,8 +105,8 @@ export const LibraryToolbar = ({
                   }`}
                 >
                   {selectedFolder.category === "download"
-                    ? "Download"
-                    : "NoMusic"}
+                    ? t("lib.sidebar.download")
+                    : t("lib.sidebar.nomusic")}
                 </button>
                 {selectedFolder.subfolder && (
                   <>
@@ -120,7 +122,7 @@ export const LibraryToolbar = ({
               </>
             )}
             <span className="text-gray-500 ml-1">
-              ({filteredItemsCount} files)
+              {t("lib.toolbar.filesCount", { count: filteredItemsCount })}
             </span>
           </div>
         </div>
@@ -137,7 +139,7 @@ export const LibraryToolbar = ({
                 ? "bg-primary-400/20 text-primary-400 border-primary-400/50 cursor-not-allowed"
                 : "bg-primary-400/10 hover:bg-primary-400/20 text-primary-400 hover:text-amber-300 border-primary-400/30"
             }`}
-            title="Refresh library"
+            title={t("lib.toolbar.refreshTitle")}
           >
             <RefreshCw
               className="w-3.5 h-3.5"
@@ -154,10 +156,10 @@ export const LibraryToolbar = ({
               openFolder(target);
             }}
             className="px-3 py-1.5 bg-dark-800 hover:bg-dark-700 text-gray-400 hover:text-white text-xs font-bold rounded-xl transition-all border border-white/10 flex items-center gap-1.5 cursor-pointer"
-            title="Open current folder in file explorer"
+            title={t("lib.toolbar.openExplorerTitle")}
           >
             <FolderOpen className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Open in Explorer</span>
+            <span className="hidden sm:inline">{t("lib.toolbar.openExplorer")}</span>
           </button>
         </div>
       </div>
@@ -172,7 +174,7 @@ export const LibraryToolbar = ({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search in current folder (Ctrl+F)"
+            placeholder={t("lib.toolbar.searchPlaceholder")}
             className="w-full bg-dark-800/90 text-white text-sm border border-white/10 rounded-xl pl-10 pr-4 py-2 outline-none focus:border-primary-500/50 transition-colors"
           />
         </div>
@@ -185,7 +187,7 @@ export const LibraryToolbar = ({
         >
           {SORT_OPTIONS.map((o) => (
             <option key={o.id} value={o.id}>
-              {o.label}
+              {t(`lib.sort.${o.id}`)}
             </option>
           ))}
         </select>
@@ -195,7 +197,7 @@ export const LibraryToolbar = ({
           type="button"
           onClick={selectAll}
           className="px-3 py-2 bg-dark-800 hover:bg-dark-700 text-gray-400 hover:text-white text-sm font-bold rounded-xl transition-all border border-white/10 flex items-center gap-2 cursor-pointer"
-          title="Select All"
+          title={t("lib.toolbar.selectAll")}
         >
           {selectedItems.length === filteredItems.length &&
           filteredItems.length > 0 ? (

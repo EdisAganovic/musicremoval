@@ -2,6 +2,8 @@ import { useState, useRef, useEffect, useMemo } from 'react';
 import { Activity, CheckCircle2, AlertCircle, Loader2, ArrowUpRight, Radio } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useLiveEvents } from '../contexts/LiveEventsContext';
+import { useLanguage } from '../i18n/LanguageContext';
+import { translate } from '../i18n';
 
 const inferTabFromTask = (taskId, task) => {
   const step = (task?.current_step || task?.currentStep || '').toLowerCase();
@@ -20,10 +22,11 @@ const inferLabelFromTask = (taskId, task) => {
   }
   if (task?.filename) return task.filename;
   if (task?.file_path) return task.file_path.split(/[\\/]/).pop();
-  return `Task ${String(taskId).slice(0, 8)}`;
+  return translate('tray.taskFallback', { id: String(taskId).slice(0, 8) });
 };
 
 export default function GlobalJobTray({ onNavigateTab }) {
+  const { t } = useLanguage();
   const { connected, tasks, queue, queueProcessing } = useLiveEvents();
   const [open, setOpen] = useState(false);
   const containerRef = useRef(null);
@@ -66,14 +69,14 @@ export default function GlobalJobTray({ onNavigateTab }) {
             ? 'bg-primary-500/15 border-primary-500/40 text-primary-300 hover:bg-primary-500/25'
             : 'bg-dark-800/80 border-white/10 text-gray-300 hover:bg-dark-700 hover:text-white'
         }`}
-        title={connected ? 'Live WebSocket connected' : 'Fallback polling mode'}
+        title={connected ? t('tray.wsConnected') : t('tray.wsFallback')}
       >
         <span
           className={`w-2 h-2 rounded-full ${
             connected ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]' : 'bg-amber-400'
           }`}
         />
-        <span className="hidden sm:inline">{connected ? 'Live' : 'Polling'}</span>
+        <span className="hidden sm:inline">{connected ? t('tray.live') : t('tray.polling')}</span>
         {totalActive > 0 ? (
           <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-primary-500 text-white text-[10px] font-bold">
             <Loader2 className="w-3 h-3 animate-spin" />
@@ -97,18 +100,18 @@ export default function GlobalJobTray({ onNavigateTab }) {
               <div className="flex items-center gap-2">
                 <Radio className={`w-4 h-4 ${connected ? 'text-emerald-400' : 'text-amber-400'}`} />
                 <span className="text-xs font-bold uppercase tracking-wider text-white">
-                  Live Activity
+                  {t('tray.liveActivity')}
                 </span>
               </div>
               <span className="text-[11px] text-gray-400">
-                {connected ? 'WebSocket Stream' : 'HTTP Fallback'}
+                {connected ? t('tray.wsStream') : t('tray.httpFallback')}
               </span>
             </div>
 
             <div className="max-h-80 overflow-y-auto p-3 space-y-2.5">
               {activeTasks.length === 0 && recentTasks.length === 0 && queue.length === 0 && (
                 <div className="text-center py-6 text-xs text-gray-500">
-                  No active or recent background jobs.
+                  {t('tray.noJobs')}
                 </div>
               )}
 
@@ -131,11 +134,11 @@ export default function GlobalJobTray({ onNavigateTab }) {
                         }}
                         className="shrink-0 flex items-center gap-0.5 text-[11px] text-primary-400 hover:text-primary-300 font-semibold"
                       >
-                        Open <ArrowUpRight className="w-3 h-3" />
+                        {t('tray.open')} <ArrowUpRight className="w-3 h-3" />
                       </button>
                     </div>
                     <div className="flex items-center justify-between text-[11px] text-gray-400">
-                      <span className="truncate">{task.current_step || task.currentStep || 'Processing...'}</span>
+                      <span className="truncate">{task.current_step || task.currentStep || t('tray.processing')}</span>
                       <span className="font-mono text-emerald-400 ml-2">{Math.round(pct)}%</span>
                     </div>
                     <div className="h-1.5 w-full bg-dark-700 rounded-full overflow-hidden">
@@ -151,7 +154,7 @@ export default function GlobalJobTray({ onNavigateTab }) {
               {queue.length > 0 && (
                 <div className="p-2.5 rounded-lg bg-dark-800/50 border border-white/5 flex items-center justify-between">
                   <span className="text-xs text-gray-300">
-                    Download Queue: <strong className="text-white">{queue.length}</strong> item{queue.length === 1 ? '' : 's'}
+                    {t('tray.downloadQueue')} <strong className="text-white">{queue.length}</strong> {t('tray.itemCount', { count: queue.length, plural: queue.length === 1 ? '' : 's' })}
                   </span>
                   <button
                     onClick={() => {
@@ -160,7 +163,7 @@ export default function GlobalJobTray({ onNavigateTab }) {
                     }}
                     className="text-[11px] text-primary-400 hover:text-primary-300 font-semibold flex items-center gap-0.5"
                   >
-                    View <ArrowUpRight className="w-3 h-3" />
+                    {t('tray.view')} <ArrowUpRight className="w-3 h-3" />
                   </button>
                 </div>
               )}
@@ -168,7 +171,7 @@ export default function GlobalJobTray({ onNavigateTab }) {
               {recentTasks.length > 0 && (
                 <div className="pt-1 space-y-1.5">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500 px-1">
-                    Recent
+                    {t('tray.recent')}
                   </p>
                   {recentTasks.map((task) => {
                     const isErr = task.status === 'failed' || task.status === 'error';
@@ -193,7 +196,7 @@ export default function GlobalJobTray({ onNavigateTab }) {
                           }}
                           className="text-[11px] text-gray-400 hover:text-white shrink-0"
                         >
-                          Open
+                          {t('tray.open')}
                         </button>
                       </div>
                     );

@@ -1,17 +1,14 @@
 import { useState } from "react";
 import { ChevronDown, Scissors, ListPlus, X, Loader2, AlertCircle } from "lucide-react";
 import { clipRange, formatBytes, formatClock } from "./downloadOptionsLogic.js";
+import { useLanguage } from "../../i18n/LanguageContext.jsx";
 
-const AUDIO_CHOICES = [
-  { id: "original", label: "Original", hint: "Exactly as published, no re-encoding (best for separation)" },
-  { id: "mp3", label: "MP3 320", hint: "Small and works everywhere" },
-  { id: "flac", label: "FLAC", hint: "Lossless copy, larger files" },
-  { id: "wav", label: "WAV", hint: "Uncompressed, largest files" },
-];
+const AUDIO_CHOICE_IDS = ["original", "mp3", "flac", "wav"];
 
 const fieldClass = "h-8 rounded-lg border border-white/10 bg-dark-800 px-2.5 text-xs text-white outline-none focus:border-primary-500/60";
 
 export const DownloadOptions = ({ format, opts, setOpts, videoInfo, hideClip = false }) => {
+  const { t } = useLanguage();
   const [open, setOpen] = useState(false);
   const duration = videoInfo?.duration_seconds || 0;
   const clip = clipRange(opts, duration);
@@ -20,23 +17,23 @@ export const DownloadOptions = ({ format, opts, setOpts, videoInfo, hideClip = f
   return (
     <div className="mt-3 space-y-2">
       {format === "audio" && (
-        <div role="group" aria-label="Audio format" className="flex flex-wrap items-center gap-1.5">
-          <span className="pr-1 text-[10px] font-black uppercase tracking-widest text-gray-500">Audio format</span>
-          {AUDIO_CHOICES.map((choice) => {
-            const active = opts.audioFormat === choice.id;
-            const size = estimates[choice.id];
+        <div role="group" aria-label={t("dl.audioFormatGroup")} className="flex flex-wrap items-center gap-1.5">
+          <span className="pr-1 text-[10px] font-black uppercase tracking-widest text-gray-500">{t("dl.audioFormatGroup")}</span>
+          {AUDIO_CHOICE_IDS.map((id) => {
+            const active = opts.audioFormat === id;
+            const size = estimates[id];
             return (
               <button
-                key={choice.id}
+                key={id}
                 type="button"
-                onClick={() => setOpts({ audioFormat: choice.id })}
+                onClick={() => setOpts({ audioFormat: id })}
                 aria-pressed={active}
-                title={choice.hint}
+                title={t(`dl.audioChoice.${id}Hint`)}
                 className={`flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-bold transition cursor-pointer ${
                   active ? "border-primary-400/60 bg-primary-500/20 text-primary-100" : "border-white/10 bg-dark-800 text-gray-400 hover:text-white"
                 }`}
               >
-                {choice.label}
+                {t(`dl.audioChoice.${id}`)}
                 {size ? <span className="font-mono text-[10px] text-gray-500">~{formatBytes(size)}</span> : null}
               </button>
             );
@@ -49,17 +46,17 @@ export const DownloadOptions = ({ format, opts, setOpts, videoInfo, hideClip = f
         <label className="flex items-center gap-2 text-xs text-gray-300">
           <input type="checkbox" checked={opts.clipOn} onChange={(e) => setOpts({ clipOn: e.target.checked })} className="accent-primary-500" />
           <Scissors className="h-3.5 w-3.5 text-gray-400" />
-          Download only a part
+          {t("dl.clipToggle")}
         </label>
         {opts.clipOn && (
           <div className="flex flex-wrap items-center gap-2 pl-6">
-            <input value={opts.clipStart} onChange={(e) => setOpts({ clipStart: e.target.value })} placeholder="From 0:00" className={`${fieldClass} w-24`} aria-label="Clip start" />
-            <span className="text-xs text-gray-500">to</span>
-            <input value={opts.clipEnd} onChange={(e) => setOpts({ clipEnd: e.target.value })} placeholder={duration ? `To ${formatClock(duration)}` : "To 2:30"} className={`${fieldClass} w-24`} aria-label="Clip end" />
+            <input value={opts.clipStart} onChange={(e) => setOpts({ clipStart: e.target.value })} placeholder={t("dl.clipFromPlaceholder")} className={`${fieldClass} w-24`} aria-label={t("dl.clipStartAria")} />
+            <span className="text-xs text-gray-500">{t("dl.clipTo")}</span>
+            <input value={opts.clipEnd} onChange={(e) => setOpts({ clipEnd: e.target.value })} placeholder={duration ? t("dl.clipEndTo", { time: formatClock(duration) }) : t("dl.clipEndPlaceholder")} className={`${fieldClass} w-24`} aria-label={t("dl.clipEndAria")} />
             {clip.error ? (
               <span className="flex items-center gap-1 text-[11px] text-amber-300"><AlertCircle className="h-3 w-3" />{clip.error}</span>
             ) : (
-              <span className="text-[11px] text-gray-500">{formatClock(clip.end - clip.start)} long. Saved as its own file, so the full video stays untouched.</span>
+              <span className="text-[11px] text-gray-500">{t("dl.clipSummary", { duration: formatClock(clip.end - clip.start) })}</span>
             )}
           </div>
         )}
@@ -73,9 +70,9 @@ export const DownloadOptions = ({ format, opts, setOpts, videoInfo, hideClip = f
         className="flex items-center gap-1.5 text-xs font-bold text-gray-400 hover:text-white cursor-pointer"
       >
         <ChevronDown className={`h-3.5 w-3.5 transition ${open ? "rotate-180" : ""}`} />
-        More options
+        {t("dl.moreOptions")}
         <span className="font-normal text-gray-600">
-          {[opts.embed ? "tags" : null, opts.nameMode !== "default" ? "custom name" : null].filter(Boolean).join(" · ")}
+          {[opts.embed ? t("dl.tagSummary") : null, opts.nameMode !== "default" ? t("dl.customNameSummary") : null].filter(Boolean).join(" · ")}
         </span>
       </button>
 
@@ -84,20 +81,20 @@ export const DownloadOptions = ({ format, opts, setOpts, videoInfo, hideClip = f
           <label className="flex items-start gap-2 text-xs text-gray-300">
             <input type="checkbox" checked={opts.embed} onChange={(e) => setOpts({ embed: e.target.checked })} className="mt-0.5 accent-primary-500" />
             <span>
-              Save title, artist and chapters inside the file
+              {t("dl.embedTitle")}
               <span className="block text-[11px] text-gray-500">
-                Cover art is added to MP3 files. Video files get title, artist and chapters.
+                {t("dl.embedDesc")}
               </span>
             </span>
           </label>
 
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[10px] font-black uppercase tracking-widest text-gray-500">File name</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-gray-500">{t("dl.fileNameLabel")}</span>
             <select value={opts.nameMode} onChange={(e) => setOpts({ nameMode: e.target.value })} className={fieldClass}>
-              <option value="default">Video title (default)</option>
-              <option value="channel_title">Channel - Title</option>
-              <option value="date_title">Date - Title</option>
-              <option value="custom">Custom…</option>
+              <option value="default">{t("dl.nameDefault")}</option>
+              <option value="channel_title">{t("dl.nameChannelTitle")}</option>
+              <option value="date_title">{t("dl.nameDateTitle")}</option>
+              <option value="custom">{t("dl.nameCustom")}</option>
             </select>
             {opts.nameMode === "custom" && (
               <input
@@ -105,8 +102,8 @@ export const DownloadOptions = ({ format, opts, setOpts, videoInfo, hideClip = f
                 onChange={(e) => setOpts({ nameCustom: e.target.value })}
                 placeholder="{channel} - {title}"
                 className={`${fieldClass} w-56`}
-                aria-label="Custom file name"
-                title="You can use {title}, {channel}, {date} and {id}"
+                aria-label={t("dl.customNameAria")}
+                title={t("dl.customNameTitle")}
               />
             )}
           </div>
@@ -116,29 +113,33 @@ export const DownloadOptions = ({ format, opts, setOpts, videoInfo, hideClip = f
   );
 };
 
-export const SupportedSites = () => (
-  <p className="mt-2 rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-200/90">
-    Works with YouTube, Facebook, X, Instagram, TikTok, Pinterest, Reddit, Vimeo, Dailymotion, Twitch, SoundCloud, Bandcamp and 1,800+ more sites.
-    <br />
-    Not possible: Spotify, Netflix and other DRM services. Private or login-only posts may need a cookies file.
-  </p>
-);
+export const SupportedSites = () => {
+  const { t } = useLanguage();
+  return (
+    <p className="mt-2 rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-200/90">
+      {t("dl.supportedSites1")}
+      <br />
+      {t("dl.supportedSites2")}
+    </p>
+  );
+};
 
 // Many links, after Analyze: one row per link, then a single "Add to queue" button
 export const BatchPanel = ({ rows, format, setFormat, opts, setOpts, onRemove, onAdd, busy, analyzing }) => {
+  const { t } = useLanguage();
   const ready = rows.filter((r) => r.state === "ok");
   const skipped = rows.filter((r) => r.state === "dup").length;
   const failed = rows.filter((r) => r.state === "error").length;
   const badge = {
-    loading: ["Checking…", "text-gray-400"],
-    ok: ["Ready", "text-emerald-300"],
-    dup: ["Already in your library, skipped", "text-amber-300"],
-    error: ["Problem", "text-red-300"],
+    loading: [t("dl.batchChecking"), "text-gray-400"],
+    ok: [t("dl.batchReady"), "text-emerald-300"],
+    dup: [t("dl.batchDup"), "text-amber-300"],
+    error: [t("dl.batchProblem"), "text-red-300"],
   };
   return (
-    <section className="rounded-2xl border border-white/10 bg-dark-900/60 p-4 shadow-xl" aria-label="Links to download">
+    <section className="rounded-2xl border border-white/10 bg-dark-900/60 p-4 shadow-xl" aria-label={t("dl.batchAria")}>
       <p className="mb-3 flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-gray-500">
-        <ListPlus className="h-3.5 w-3.5" /> {rows.length} links
+        <ListPlus className="h-3.5 w-3.5" /> {t("dl.batchLinksCount", { count: rows.length })}
       </p>
       <ul className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
         {rows.map((row) => (
@@ -152,7 +153,7 @@ export const BatchPanel = ({ rows, format, setFormat, opts, setOpts, onRemove, o
                 {row.state === "ok" && row.duration ? <span className="text-gray-500"> · {row.duration}{row.uploader ? ` · ${row.uploader}` : ""}</span> : null}
               </p>
             </div>
-            <button type="button" onClick={() => onRemove(row.url)} className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-gray-400 hover:bg-red-600/20 hover:text-red-300 cursor-pointer" aria-label="Remove this link">
+            <button type="button" onClick={() => onRemove(row.url)} className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-gray-400 hover:bg-red-600/20 hover:text-red-300 cursor-pointer" aria-label={t("dl.batchRemoveLink")}>
               <X className="h-4 w-4" />
             </button>
           </li>
@@ -161,15 +162,17 @@ export const BatchPanel = ({ rows, format, setFormat, opts, setOpts, onRemove, o
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <div className="grid grid-cols-2 gap-1 rounded-xl bg-dark-800 p-1">
-          <button type="button" onClick={() => setFormat("audio")} className={`rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer ${format === "audio" ? "bg-primary-600 text-white" : "text-gray-400 hover:text-white"}`}>Audio</button>
-          <button type="button" onClick={() => setFormat("video")} className={`rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer ${format === "video" ? "bg-primary-600 text-white" : "text-gray-400 hover:text-white"}`}>MP4 Video</button>
+          <button type="button" onClick={() => setFormat("audio")} className={`rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer ${format === "audio" ? "bg-primary-600 text-white" : "text-gray-400 hover:text-white"}`}>{t("dl.batchAudio")}</button>
+          <button type="button" onClick={() => setFormat("video")} className={`rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer ${format === "video" ? "bg-primary-600 text-white" : "text-gray-400 hover:text-white"}`}>{t("dl.batchVideo")}</button>
         </div>
       </div>
       <DownloadOptions format={format} opts={opts} setOpts={setOpts} videoInfo={null} hideClip />
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/5 pt-3">
         <span className="text-xs text-gray-400">
-          {analyzing ? "Checking your links…" : `${ready.length} ready${skipped ? ` · ${skipped} skipped` : ""}${failed ? ` · ${failed} with a problem` : ""}`}
+          {analyzing
+            ? t("dl.batchAnalyzing")
+            : `${t("dl.batchSummaryReady", { count: ready.length })}${skipped ? t("dl.batchSummarySkipped", { count: skipped }) : ""}${failed ? t("dl.batchSummaryFailed", { count: failed }) : ""}`}
         </span>
         <button
           type="button"
@@ -178,7 +181,7 @@ export const BatchPanel = ({ rows, format, setFormat, opts, setOpts, onRemove, o
           className="flex h-9 items-center gap-2 rounded-lg bg-primary-600 px-4 text-sm font-bold text-white hover:bg-primary-500 disabled:opacity-40 cursor-pointer"
         >
           {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-          Add {ready.length || ""} to queue
+          {t("dl.batchAddBtn", { count: ready.length || "" })}
         </button>
       </div>
     </section>

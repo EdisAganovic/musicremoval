@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Music2,
 } from "lucide-react";
+import { useLanguage } from "../../i18n/LanguageContext";
 
 export const LibraryFolderSidebar = ({
   sidebarOpen,
@@ -25,6 +26,7 @@ export const LibraryFolderSidebar = ({
   expandedFolders,
   toggleFolderExpand,
 }) => {
+  const { t } = useLanguage();
   return (
     <AnimatePresence initial={false}>
       {sidebarOpen && (
@@ -41,7 +43,7 @@ export const LibraryFolderSidebar = ({
               <div className="flex items-center space-x-2">
                 <Folder className="w-4 h-4 text-primary-400" />
                 <span className="text-xs font-bold uppercase tracking-wider text-gray-300">
-                  Folders
+                  {t("lib.sidebar.folders")}
                 </span>
               </div>
               <div className="flex items-center space-x-1">
@@ -49,7 +51,7 @@ export const LibraryFolderSidebar = ({
                   type="button"
                   onClick={() => setShowNewFolderModal(true)}
                   className="p-1 text-gray-400 hover:text-amber-400 hover:bg-white/5 rounded-lg transition-colors cursor-pointer"
-                  title="Create New Folder"
+                  title={t("lib.sidebar.createFolderTitle")}
                 >
                   <FolderPlus className="w-4 h-4" />
                 </button>
@@ -57,7 +59,7 @@ export const LibraryFolderSidebar = ({
                   type="button"
                   onClick={() => setSidebarOpen(false)}
                   className="p-1 text-gray-400 hover:text-white hover:bg-white/5 rounded-lg transition-colors cursor-pointer"
-                  title="Collapse Folders"
+                  title={t("lib.sidebar.collapseTitle")}
                 >
                   <PanelLeftClose className="w-4 h-4" />
                 </button>
@@ -85,7 +87,7 @@ export const LibraryFolderSidebar = ({
               >
                 <div className="flex items-center space-x-2">
                   <Layers className="w-4 h-4 text-primary-400" />
-                  <span>All Files</span>
+                  <span>{t("lib.sidebar.allFiles")}</span>
                 </div>
                 <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-dark-800 text-gray-400 border border-white/5">
                   {folderTree.all}

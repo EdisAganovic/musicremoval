@@ -5,6 +5,7 @@ import { BACKEND_URL } from "../../../config";
 import { libraryAPI } from "../../../api/index.js";
 import { VideoPlaybackNotice } from "../../VideoPlaybackNotice";
 import { describeVideoFailure } from "../../../utils/describeVideoFailure";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 export function VideoPlayerPanel({
   videoFile,
@@ -16,6 +17,7 @@ export function VideoPlayerPanel({
   setVideoWidth,
   isPlayingRef
 }) {
+  const { t } = useLanguage();
   const [playbackIssue, setPlaybackIssue] = useState(null);
   const fileName = videoFile ? videoFile.split(/[/\\]/).pop() : "";
 
@@ -42,15 +44,15 @@ export function VideoPlayerPanel({
       <div className="px-3 py-2 bg-[#090e1c] border-b border-gray-800 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs font-bold text-gray-300 truncate">
           <Video className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-          {videoExpanded && <span className="truncate">Reference Video</span>}
+          {videoExpanded && <span className="truncate">{t("st.video.refVideo")}</span>}
         </div>
         {videoExpanded && !playbackIssue && (
           <button
             type="button"
             onClick={goFullscreen}
             className="ml-auto p-1 text-gray-400 hover:text-white rounded hover:bg-white/5 transition"
-            title="Full screen video (or double-click the video; Esc to exit)"
-            aria-label="Full screen video"
+            title={t("st.video.fullscreenTitle")}
+            aria-label={t("st.video.fullscreenAria")}
           >
             <Expand className="w-3.5 h-3.5" />
           </button>
@@ -58,7 +60,7 @@ export function VideoPlayerPanel({
         <button
           onClick={() => setVideoExpanded(!videoExpanded)}
           className="p-1 text-gray-400 hover:text-white rounded hover:bg-white/5 transition"
-          title={videoExpanded ? "Collapse Video Panel" : "Expand Video Panel"}
+          title={videoExpanded ? t("st.video.collapseTitle") : t("st.video.expandTitle")}
         >
           {videoExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
         </button>
@@ -97,21 +99,21 @@ export function VideoPlayerPanel({
             </>
           ) : (
             <div className="text-center py-8 text-gray-600 text-xs font-mono">
-              No video loaded
+              {t("st.video.noVideo")}
             </div>
           )}
         </div>
       ) : (
         <div className="flex-1 flex items-center justify-center cursor-pointer" onClick={() => setVideoExpanded(true)}>
           <span className="text-[10px] font-bold text-gray-500 uppercase tracking-widest rotate-90 whitespace-nowrap">
-            Video Sync
+            {t("st.video.videoSync")}
           </span>
         </div>
       )}
 
       {/* Resize Handle */}
       {videoExpanded && (
-        <PanelResizeHandle label="Resize video panel" value={videoWidth} min={200} max={600} onChange={setVideoWidth} />
+        <PanelResizeHandle label={t("st.video.resizeAria")} value={videoWidth} min={200} max={600} onChange={setVideoWidth} />
       )}
     </div>
   );

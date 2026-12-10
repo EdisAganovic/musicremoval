@@ -8,6 +8,7 @@ import {
   Trash2,
   LoaderCircle
 } from "lucide-react";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 export function TrackControls({
   track,
@@ -25,6 +26,7 @@ export function TrackControls({
   handleScanBleed,
   handleDeleteTrack
 }) {
+  const { t } = useLanguage();
   const isEditing = editingTrackId === track.id;
   const [normalizing, setNormalizing] = useState(false);
   const [normalizingLufs, setNormalizingLufs] = useState(false);
@@ -68,7 +70,7 @@ export function TrackControls({
                     setEditingName(track.name);
                   }}
                   className="text-xs font-bold text-gray-200 truncate cursor-text"
-                  title="Double click to rename"
+                  title={t("st.track.doubleClickRename")}
                 >
                   {track.name}
                 </span>
@@ -78,7 +80,7 @@ export function TrackControls({
                     setEditingName(track.name);
                   }}
                   className="opacity-0 group-hover/title:opacity-100 p-0.5 text-gray-500 hover:text-gray-300 rounded transition"
-                  title="Rename Track"
+                  title={t("st.track.renameTrack")}
                 >
                   <Edit3 className="w-2.5 h-2.5" />
                 </button>
@@ -90,7 +92,7 @@ export function TrackControls({
         {/* Stem Badge */}
         <div className="flex items-center gap-1">
           <span className="px-1.5 py-0.2 text-[8px] font-mono font-bold uppercase rounded bg-gray-800/80 text-gray-400 border border-gray-700/60">
-            {track.model || "Source"}
+            {track.model || t("st.track.sourceFallback")}
           </span>
           {track.stem_type && (
             <span className="px-1.5 py-0.2 text-[8px] font-mono font-semibold rounded bg-blue-950/40 text-blue-300 border border-blue-800/30">
@@ -107,32 +109,32 @@ export function TrackControls({
           <button
             onClick={() => toggleMute(track.id)}
             data-track-action="mute"
-            aria-label={`Mute ${track.name}`}
+            aria-label={t("st.track.muteAria", { name: track.name })}
             aria-pressed={!!track.muted}
             className={`px-2 py-0.5 rounded text-[10px] font-bold transition ${
               track.muted
                 ? "bg-rose-600 text-white shadow-sm"
                 : "bg-gray-800 text-gray-400 hover:text-white"
             }`}
-            title="Mute Track (M)"
+            title={t("st.track.muteTitle")}
           >
-            Mute
+            {t("st.track.mute")}
           </button>
 
           {/* Solo */}
           <button
             onClick={() => toggleSolo(track.id)}
             data-track-action="solo"
-            aria-label={`Solo ${track.name}`}
+            aria-label={t("st.track.soloAria", { name: track.name })}
             aria-pressed={!!track.solo}
             className={`px-2 py-0.5 rounded text-[10px] font-bold transition ${
               track.solo
                 ? "bg-amber-500 text-black shadow-sm"
                 : "bg-gray-800 text-gray-400 hover:text-white"
             }`}
-            title="Solo Track (S)"
+            title={t("st.track.soloTitle")}
           >
-            Solo
+            {t("st.track.solo")}
           </button>
         </div>
 
@@ -146,13 +148,13 @@ export function TrackControls({
               finally { setNormalizing(false); }
             }}
             disabled={normalizing || normalizingLufs}
-            aria-label={`Normalize ${track.name}`}
+            aria-label={t("st.track.normAria", { name: track.name })}
             aria-busy={normalizing}
             className="studio-normalize"
-            title="Normalize audio peaks to -0.5 dBFS"
+            title={t("st.track.normPeakTitle")}
           >
             {normalizing ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" /> : <Gauge className="w-3.5 h-3.5" />}
-            <span>{normalizing ? "Working…" : "Peak"}</span>
+            <span>{normalizing ? t("st.track.working") : t("st.track.peak")}</span>
           </button>
 
           {/* Normalize Loudness (-14 LUFS) */}

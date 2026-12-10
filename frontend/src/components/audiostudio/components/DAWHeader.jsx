@@ -16,6 +16,7 @@ import {
   Layers,
   ListTodo
 } from "lucide-react";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 export function DAWHeader({
   projects,
@@ -41,6 +42,7 @@ export function DAWHeader({
   jumpToHistory,
   leftOffset = 0
 }) {
+  const { t } = useLanguage();
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef(null);
 
@@ -72,11 +74,11 @@ export function DAWHeader({
             onClick={() => setDropdownOpen(prev => !prev)}
             data-studio-control="project"
             className="flex items-center gap-2 bg-[#11192e] hover:bg-[#16213c] border border-gray-700/80 hover:border-blue-500/60 rounded-lg px-3 py-1.5 text-xs text-gray-200 font-semibold focus:outline-none transition shadow-sm max-w-[240px] min-w-0"
-            title="Switch or Manage Audio Projects"
+            title={t("st.header.switchManageTitle")}
             aria-expanded={dropdownOpen}
           >
             <FolderOpen className="w-3.5 h-3.5 text-blue-400 flex-shrink-0" />
-            <span className="truncate">{activeProject?.name || "Select Project"}</span>
+            <span className="truncate">{activeProject?.name || t("st.header.selectProject")}</span>
             <ChevronDown className={`w-3.5 h-3.5 text-gray-400 flex-shrink-0 transition-transform duration-150 ${dropdownOpen ? "rotate-180" : ""}`} />
           </button>
 
@@ -87,8 +89,8 @@ export function DAWHeader({
               setShowCreateModal(true);
             }}
             className="p-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-bold transition shadow-sm"
-            title="Create New Multi-Pass Audio Project"
-            aria-label="Create new project"
+            title={t("st.header.createProjectTitle")}
+            aria-label={t("st.header.createProjectAria")}
             data-studio-control="icon"
           >
             <Plus className="w-4 h-4" />
@@ -99,8 +101,8 @@ export function DAWHeader({
             <button
               onClick={saveProjectManual}
               className="p-1.5 bg-[#11192e] hover:bg-gray-800 text-gray-300 hover:text-white border border-gray-700/80 rounded-lg transition"
-              title="Save Project (Auto-saves on edits)"
-              aria-label="Save project"
+              title={t("st.header.saveProjectTitle")}
+              aria-label={t("st.header.saveProjectAria")}
               data-studio-control="icon"
             >
               <Save className="w-3.5 h-3.5" />
@@ -112,7 +114,7 @@ export function DAWHeader({
             <button
               onClick={() => handleDeleteProject(activeProject.id, activeProject.name)}
               className="p-1.5 bg-red-950/40 hover:bg-red-900/60 text-red-400 hover:text-red-300 border border-red-800/40 rounded-lg transition"
-              title={`Delete current project "${activeProject.name}"`}
+              title={t("st.header.deleteProjectTitle", { name: activeProject.name })}
               data-studio-control="danger"
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -123,14 +125,14 @@ export function DAWHeader({
           {dropdownOpen && (
             <div className="absolute left-0 top-full mt-1.5 w-72 bg-[#0e1628] border border-gray-700/90 rounded-xl shadow-2xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-100 divide-y divide-gray-800/80">
               <div className="px-3 py-2 bg-[#090e1a] flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Audio Projects</span>
-                <span className="text-[10px] text-gray-500">{projects.length} available</span>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">{t("st.header.audioProjects")}</span>
+                <span className="text-[10px] text-gray-500">{t("st.header.availableCount", { count: projects.length })}</span>
               </div>
 
               <div className="max-h-64 overflow-y-auto py-1 space-y-0.5">
                 {projects.length === 0 ? (
                   <div className="px-3 py-4 text-center text-xs text-gray-500">
-                    No projects found. Create one!
+                    {t("st.header.noProjects")}
                   </div>
                 ) : (
                   projects.map((p) => {
@@ -166,7 +168,7 @@ export function DAWHeader({
                               handleDeleteProject(p.id, p.name);
                             }}
                             className="p-1 text-gray-500 hover:text-red-400 hover:bg-red-950/40 rounded transition"
-                            title={`Delete "${p.name}"`}
+                            title={t("st.header.deleteNamedTitle", { name: p.name })}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -186,7 +188,7 @@ export function DAWHeader({
                   className="w-full py-1.5 px-3 bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 hover:text-white border border-blue-500/30 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Create New Project</span>
+                  <span>{t("st.header.createNewProject")}</span>
                 </button>
               </div>
             </div>
@@ -203,7 +205,7 @@ export function DAWHeader({
               onClick={handleUndo}
               disabled={!canUndo}
               className="p-1 text-gray-400 hover:text-white disabled:opacity-30 rounded hover:bg-white/5 transition"
-              title="Undo Last Edit (Ctrl+Z)"
+              title={t("st.header.undoTitle")}
             >
               <Undo2 className="w-3.5 h-3.5" />
             </button>
@@ -211,7 +213,7 @@ export function DAWHeader({
               onClick={handleRedo}
               disabled={!canRedo}
               className="p-1 text-gray-400 hover:text-white disabled:opacity-30 rounded hover:bg-white/5 transition"
-              title="Redo (Ctrl+Y / Ctrl+Shift+Z)"
+              title={t("st.header.redoTitle")}
             >
               <Redo2 className="w-3.5 h-3.5" />
             </button>
@@ -223,34 +225,34 @@ export function DAWHeader({
             onClick={() => setShowPassModal(true)}
             disabled={passRunning}
             className="px-2.5 py-1.5 bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/40 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition shadow-sm"
-            title="Run AI Separation Pass (Tiger, Roformer, Demucs, Spleeter)"
+            title={t("st.header.separateTitle")}
             data-variant="accent"
           >
             <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-            <span>{passRunning ? "Separating…" : "Separate"}</span>
+            <span>{passRunning ? t("st.header.separating") : t("st.header.separate")}</span>
           </button>
 
           {/* Import Voiceover */}
           <button
             onClick={() => setShowImportModal(true)}
             className="px-2.5 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition shadow-sm"
-            title="Import External Translated Voiceover or Sound Effects Track"
+            title={t("st.header.importVoiceTitle")}
           >
             <Mic className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Import Voice</span>
+            <span>{t("st.header.importVoice")}</span>
           </button>
 
           {/* Export actions live together on the far right */}
-          <button onClick={onBatchExports} style={{ marginLeft: "auto" }} className="px-3 py-1.5 bg-[#11192e] border border-gray-700/80 rounded-lg text-xs font-semibold flex items-center gap-1.5" title="Prepare and manage batch audio exports"><ListTodo className="w-3.5 h-3.5" /><span>Batch exports</span></button>
+          <button onClick={onBatchExports} style={{ marginLeft: "auto" }} className="px-3 py-1.5 bg-[#11192e] border border-gray-700/80 rounded-lg text-xs font-semibold flex items-center gap-1.5" title={t("st.header.batchExportsTitle")}><ListTodo className="w-3.5 h-3.5" /><span>{t("st.header.batchExports")}</span></button>
           <button
             onClick={handleExportMix}
             disabled={isRendering}
             className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition shadow-md shadow-blue-500/20"
-            title="Render Master WAV & AAC Mixdown"
+            title={t("st.header.exportMixTitle")}
             data-variant="primary"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>{isRendering ? renderProgress || "Rendering..." : "Export Mix"}</span>
+            <span>{isRendering ? renderProgress || t("st.header.rendering") : t("st.header.exportMix")}</span>
           </button>
           <InfoHint topic="exportMix" />
 
@@ -260,10 +262,10 @@ export function DAWHeader({
               onClick={handleRemuxVideo}
               disabled={isRendering}
               className="px-3 py-1.5 bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition shadow-md shadow-purple-500/20"
-              title="Remux Video with Clean Audio Mix"
+              title={t("st.header.remuxVideoTitle")}
             >
               <Video className="w-3.5 h-3.5" />
-              <span>Remux Video</span>
+              <span>{t("st.header.remuxVideo")}</span>
             </button>
           )}
           {activeProject.video_file && <InfoHint topic="remux" />}

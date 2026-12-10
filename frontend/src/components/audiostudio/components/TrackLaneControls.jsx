@@ -3,8 +3,10 @@ import { Headphones, MoreHorizontal, Trash2, VolumeX } from "lucide-react";
 import { TrackControls } from "./TrackControls";
 import { TrackOptionsPanel } from "./TrackOptionsPanel";
 import { getTrackModelInfo } from "../utils/trackModels";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 export function TrackLaneControls({ collapsed, condensed = false, onToggleCollapsed, ...controls }) {
+  const { t } = useLanguage();
   const { track, toggleMute, toggleSolo, isActive, editingTrackId, setEditingTrackId, editingName, setEditingName, handleRenameTrack } = controls;
   const isRenaming = editingTrackId === track.id;
   const [showOptions, setShowOptions] = useState(false);
@@ -49,7 +51,7 @@ export function TrackLaneControls({ collapsed, condensed = false, onToggleCollap
         />
       ) : (
         <span
-          title="Double click to rename"
+          title={t("st.track.doubleClickRename")}
           className="cursor-text"
           onDoubleClick={() => { setEditingTrackId(track.id); setEditingName(track.name); }}
         >{track.name}</span>
@@ -57,25 +59,25 @@ export function TrackLaneControls({ collapsed, condensed = false, onToggleCollap
       {!isRenaming && <span className="studio-model-badge" title={getTrackModelInfo(track.model).description}>{getTrackModelInfo(track.model).short}</span>}
     </div>
     <div className="studio-mini-actions">
-      <button data-track-action="mute" aria-label={`Mute ${track.name}`} aria-pressed={!!track.muted} onClick={() => toggleMute(track.id)}><VolumeX size={12} /> Mute</button>
-      <button data-track-action="solo" aria-label={`Solo ${track.name}`} aria-pressed={!!track.solo} onClick={() => toggleSolo(track.id)}><Headphones size={12} /> Solo</button>
+      <button data-track-action="mute" aria-label={t("st.track.muteAria", { name: track.name })} aria-pressed={!!track.muted} onClick={() => toggleMute(track.id)}><VolumeX size={12} /> {t("st.track.mute")}</button>
+      <button data-track-action="solo" aria-label={t("st.track.soloAria", { name: track.name })} aria-pressed={!!track.solo} onClick={() => toggleSolo(track.id)}><Headphones size={12} /> {t("st.track.solo")}</button>
       <button
         data-track-action="delete"
-        aria-label={armedDelete ? `Confirm delete ${track.name}` : `Delete ${track.name}`}
+        aria-label={armedDelete ? t("st.track.confirmDeleteTrack") : t("st.track.deleteTrack")}
         aria-pressed={armedDelete}
-        title={armedDelete ? "Click again to delete this track" : "Delete track"}
+        title={armedDelete ? t("st.track.confirmDeleteTrack") : t("st.track.deleteTrack")}
         onClick={() => {
           if (!armedDelete) { setArmedDelete(true); return; }
           setArmedDelete(false);
           controls.handleDeleteTrack(track.id);
         }}
         onBlur={() => setArmedDelete(false)}
-      ><Trash2 size={12} />{armedDelete ? " Delete?" : ""}</button>
-      <button className="studio-track-menu-button" title="Track options" aria-label={`Options for ${track.name}`} aria-haspopup="dialog" onClick={() => setShowOptions(true)}><MoreHorizontal size={16} /></button>
+      ><Trash2 size={12} />{armedDelete ? t("st.track.deleteConfirmQ") : ""}</button>
+      <button className="studio-track-menu-button" title={t("st.track.options")} aria-label={t("st.track.optionsFor", { name: track.name })} aria-haspopup="dialog" onClick={() => setShowOptions(true)}><MoreHorizontal size={16} /></button>
     </div>
-    <dialog ref={dialogRef} className="studio-track-options" aria-label={`Options for ${track.name}`} onKeyDown={event => event.stopPropagation()} onCancel={event => { event.preventDefault(); setShowOptions(false); }}>
+    <dialog ref={dialogRef} className="studio-track-options" aria-label={t("st.track.optionsFor", { name: track.name })} onKeyDown={event => event.stopPropagation()} onCancel={event => { event.preventDefault(); setShowOptions(false); }}>
       <TrackOptionsPanel {...controls} onClose={() => setShowOptions(false)} />
-      {collapsed && <footer><button onClick={() => { setShowOptions(false); onToggleCollapsed(); }}>Expand waveform lane</button></footer>}
+      {collapsed && <footer><button onClick={() => { setShowOptions(false); onToggleCollapsed(); }}>{t("st.track.expandLane")}</button></footer>}
     </dialog>
   </div>;
 }

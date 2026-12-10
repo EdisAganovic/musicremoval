@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { CheckCircle, Video, Play, AudioLines, ExternalLink, FolderOpen, Sliders } from "lucide-react";
 import axios from "axios";
 import toast from "react-hot-toast";
+import { useLanguage } from "../../i18n/LanguageContext";
 
 const BACKEND_URL = "http://127.0.0.1:5000";
 
@@ -17,6 +18,7 @@ export const SeparationResultsView = ({
   handlePlayInstrumentalInBrowser,
   onSendToStudio,
 }) => {
+  const { t } = useLanguage();
   return (
     <AnimatePresence>
       {status === "completed" && (
@@ -29,14 +31,14 @@ export const SeparationResultsView = ({
             <CheckCircle className="w-6 h-6 text-white" />
           </div>
           <div>
-            <h4 className="text-xl font-bold text-white">Separation Successful!</h4>
+            <h4 className="text-xl font-bold text-white">{t("sep.v1.successTitle")}</h4>
             <p className="text-emerald-200/80 text-sm mt-1">
-              Your files are ready in the output directory.
+              {t("sep.v1.successDesc")}
             </p>
             {processingTime && (
               <div className="mt-2 space-y-1">
                 <div className="text-[10px] uppercase tracking-widest text-emerald-400 font-mono font-bold">
-                  Total process time:{" "}
+                  {t("sep.v1.totalProcessTime")}{" "}
                   {processingTime < 60
                     ? `${processingTime.toFixed(1)}s`
                     : `${Math.floor(processingTime / 60)}m ${Math.round(processingTime % 60)}s`}
@@ -99,7 +101,7 @@ export const SeparationResultsView = ({
                 ) : (
                   <Play className="w-5 h-5 fill-current group-hover:scale-110 transition-transform" />
                 )}
-                <span>{isVideoOutput ? "Play Video in Browser" : "Play Vocals in Browser"}</span>
+                <span>{isVideoOutput ? t("sep.v1.playVideoBrowser") : t("sep.v1.playVocalsBrowser")}</span>
               </button>
 
               {/* Play Instrumental in Browser (if exists) */}
@@ -111,7 +113,7 @@ export const SeparationResultsView = ({
                   title="Play instrumental/karaoke track in browser"
                 >
                   <AudioLines className="w-5 h-5 group-hover:scale-110 transition-transform" />
-                  <span>Play Instrumental</span>
+                  <span>{t("sep.v1.playInstrumental")}</span>
                 </button>
               )}
 
@@ -124,7 +126,7 @@ export const SeparationResultsView = ({
                   title="Open result in Audio Studio DAW"
                 >
                   <Sliders className="w-4 h-4" />
-                  <span>Send to Studio</span>
+                  <span>{t("sep.v1.sendToStudio")}</span>
                 </button>
               )}
 
@@ -137,14 +139,14 @@ export const SeparationResultsView = ({
                       path: resultFiles[0],
                     });
                   } catch (err) {
-                    toast.error("Cannot open file in desktop player.");
+                    toast.error(t("sep.v1.cannotOpenDesktop"));
                   }
                 }}
                 className="px-5 py-3 bg-dark-800 hover:bg-dark-700 text-gray-300 hover:text-white rounded-xl text-sm font-bold transition-all border border-white/10 active:scale-95 flex items-center space-x-2 cursor-pointer"
                 title="Open file in external media player"
               >
                 <ExternalLink className="w-4 h-4" />
-                <span>Desktop App</span>
+                <span>{t("sep.v1.desktopApp")}</span>
               </button>
 
               {/* Open Folder */}
@@ -156,14 +158,14 @@ export const SeparationResultsView = ({
                       path: resultFiles[0],
                     });
                   } catch (err) {
-                    toast.error("Cannot open folder.");
+                    toast.error(t("sep.v1.cannotOpenFolder"));
                   }
                 }}
                 className="px-5 py-3 bg-dark-800 hover:bg-dark-700 text-gray-300 hover:text-white rounded-xl text-sm font-bold transition-all border border-white/10 active:scale-95 flex items-center space-x-2 cursor-pointer"
                 title="Open folder containing result files"
               >
                 <FolderOpen className="w-4 h-4" />
-                <span>Folder</span>
+                <span>{t("sep.v1.folder")}</span>
               </button>
             </div>
           </div>

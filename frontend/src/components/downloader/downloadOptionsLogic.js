@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { translate } from "../../i18n";
 
 const KEY = "downloader.options.v1";
 
@@ -56,10 +57,10 @@ export const clipRange = (opts, duration) => {
   if (!opts.clipOn) return { active: false };
   const start = parseClock(opts.clipStart) ?? 0;
   const end = parseClock(opts.clipEnd);
-  if (Number.isNaN(start) || Number.isNaN(end)) return { active: true, error: "Use minutes and seconds, like 1:30." };
-  if (end === null) return { active: true, error: "Enter where the clip should end." };
-  if (end <= start) return { active: true, error: "The end must be after the start." };
-  if (duration && start >= duration) return { active: true, error: "The start is after the end of the video." };
+  if (Number.isNaN(start) || Number.isNaN(end)) return { active: true, error: translate("dl.clipErrFormat") };
+  if (end === null) return { active: true, error: translate("dl.clipErrNoEnd") };
+  if (end <= start) return { active: true, error: translate("dl.clipErrEndBeforeStart") };
+  if (duration && start >= duration) return { active: true, error: translate("dl.clipErrStartAfterEnd") };
   return { active: true, start, end: duration ? Math.min(end, duration) : end };
 };
 
@@ -91,9 +92,9 @@ export const describeVideo = (videoInfo, format, opts, selectedFormat) => {
   else size = (selectedFormat?.filesize || videoInfo.best_video_size || 0) + (videoInfo.audio_estimates?.original || 0);
   const bits = [];
   if (videoInfo.uploader) bits.push(videoInfo.uploader);
-  if (videoInfo.duration_text) bits.push(clip.active && !clip.error ? `${formatClock(clip.end - clip.start)} of ${videoInfo.duration_text}` : videoInfo.duration_text);
-  if (videoInfo.chapter_count) bits.push(`${videoInfo.chapter_count} chapters`);
-  if (size) bits.push(`about ${formatBytes(size * share)}`);
+  if (videoInfo.duration_text) bits.push(clip.active && !clip.error ? translate("dl.ofDuration", { part: formatClock(clip.end - clip.start), total: videoInfo.duration_text }) : videoInfo.duration_text);
+  if (videoInfo.chapter_count) bits.push(translate("dl.chaptersCount", { count: videoInfo.chapter_count }));
+  if (size) bits.push(translate("dl.aboutSize", { size: formatBytes(size * share) }));
   return bits.join(" · ");
 };
 

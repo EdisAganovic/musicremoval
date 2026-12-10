@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Play, Link, ExternalLink, Edit3, FolderOpen, AudioLines, Sparkles, Trash2, Copy, Sliders } from "lucide-react";
 import { libraryAPI } from "../../api/index.js";
 import toast from "react-hot-toast";
+import { useLanguage } from "../../i18n/LanguageContext";
 
 export const LibraryContextMenu = ({
   contextMenu,
@@ -16,6 +17,7 @@ export const LibraryContextMenu = ({
   onSendToStudio,
   handleDelete,
 }) => {
+  const { t } = useLanguage();
   if (!contextMenu) return null;
 
   return createPortal(
@@ -42,7 +44,7 @@ export const LibraryContextMenu = ({
         className="w-full px-3 py-2 text-left text-sm text-emerald-400 hover:bg-emerald-500/10 hover:text-emerald-300 flex items-center gap-2 font-medium cursor-pointer"
       >
         <Play className="w-4 h-4 fill-current" />
-        Play in Browser
+        {t("lib.ctx.playInBrowser")}
       </button>
       {isVideoItem(contextMenu.item) &&
         (contextMenu.item?.source_url || contextMenu.item?.url) && (
@@ -55,7 +57,7 @@ export const LibraryContextMenu = ({
             className="w-full px-3 py-2 text-left text-sm text-primary-400 hover:bg-primary-400/10 hover:text-amber-300 flex items-center gap-2 cursor-pointer"
           >
             <Link className="w-4 h-4" />
-            Open Original Link
+            {t("lib.ctx.openOriginalLink")}
           </button>
         )}
       <button
@@ -67,7 +69,7 @@ export const LibraryContextMenu = ({
         className="w-full px-3 py-2 text-left text-sm text-gray-300 hover:bg-white/5 hover:text-white flex items-center gap-2 cursor-pointer"
       >
         <ExternalLink className="w-4 h-4" />
-        Open in Desktop Player
+        {t("lib.ctx.openDesktop")}
       </button>
       <button
         type="button"
@@ -78,7 +80,7 @@ export const LibraryContextMenu = ({
         className="w-full px-3 py-2 text-left text-sm text-gray-300 hover:bg-white/5 hover:text-white flex items-center gap-2 cursor-pointer"
       >
         <Edit3 className="w-4 h-4" />
-        Rename
+        {t("lib.ctx.rename")}
       </button>
       <button
         type="button"
@@ -89,7 +91,7 @@ export const LibraryContextMenu = ({
         className="w-full px-3 py-2 text-left text-sm text-gray-300 hover:bg-white/5 hover:text-white flex items-center gap-2 cursor-pointer"
       >
         <FolderOpen className="w-4 h-4" />
-        Open Folder
+        {t("lib.ctx.openFolder")}
       </button>
       {!((
         contextMenu.item?.result_files?.[0] ||
@@ -109,14 +111,14 @@ export const LibraryContextMenu = ({
             if (targetPath) {
               onSeparate?.(targetPath);
             } else {
-              toast.error("File path not found");
+              toast.error(t("lib.row.pathNotFound"));
             }
             setContextMenu(null);
           }}
           className="w-full px-3 py-2 text-left text-sm text-emerald-400 hover:bg-emerald-600/10 flex items-center gap-2 cursor-pointer"
         >
           <AudioLines className="w-4 h-4" />
-          Separate Vocals
+          {t("lib.ctx.separateVocals")}
         </button>
       )}
       {onAnalyze && (
@@ -130,14 +132,14 @@ export const LibraryContextMenu = ({
           if (targetPath) {
             onAnalyze?.(targetPath);
           } else {
-            toast.error("File path not found");
+            toast.error(t("lib.row.pathNotFound"));
           }
           setContextMenu(null);
         }}
         className="w-full px-3 py-2 text-left text-sm text-primary-400 hover:bg-primary-400/10 flex items-center gap-2 cursor-pointer"
       >
         <Sparkles className="w-4 h-4 text-primary-400" />
-        Analyze Speech & Music
+        {t("lib.ctx.analyze")}
       </button>
       )}
       <button
@@ -150,28 +152,28 @@ export const LibraryContextMenu = ({
           if (targetPath) {
             onSendToStudio?.(targetPath);
           } else {
-            toast.error("File path not found");
+            toast.error(t("lib.row.pathNotFound"));
           }
           setContextMenu(null);
         }}
         className="w-full px-3 py-2 text-left text-sm text-amber-300 hover:bg-amber-400/10 flex items-center gap-2 cursor-pointer"
       >
         <Sliders className="w-4 h-4 text-amber-300" />
-        Send to Audio Studio
+        {t("lib.ctx.sendToStudio")}
       </button>
       {contextMenu.item?.sha512 && (
         <button
           type="button"
           onClick={() => {
             navigator.clipboard.writeText(contextMenu.item.sha512);
-            toast.success("SHA-512 hash copied to clipboard!");
+            toast.success(t("lib.ctx.shaCopied"));
             setContextMenu(null);
           }}
           className="w-full px-3 py-2 text-left text-sm text-amber-300 hover:bg-amber-400/10 flex items-center gap-2 cursor-pointer"
           title={contextMenu.item.sha512}
         >
           <Copy className="w-4 h-4" />
-          Copy SHA-512 Hash
+          {t("lib.ctx.copySha")}
         </button>
       )}
       <div className="border-t border-white/5 my-1"></div>
@@ -187,7 +189,7 @@ export const LibraryContextMenu = ({
         className="w-full px-3 py-2 text-left text-sm text-red-400 hover:bg-red-600/20 hover:text-red-300 flex items-center gap-2 cursor-pointer"
       >
         <Trash2 className="w-4 h-4" />
-        Delete
+        {t("lib.ctx.delete")}
       </button>
     </div>,
     document.body

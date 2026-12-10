@@ -2,6 +2,7 @@ import React from "react";
 import { Search, SlidersHorizontal, Layers } from "lucide-react";
 import { StudioLayoutControls } from "./StudioLayoutControls";
 import { TimelineZoomControls } from "./TimelineZoomControls";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 export const StudioToolbar = ({
   activeProject,
@@ -25,6 +26,7 @@ export const StudioToolbar = ({
   updateLayout,
   resetLayout,
 }) => {
+  const { t } = useLanguage();
   return (
     <>
       <div className="studio-toolbar" style={{ paddingLeft: 0 }}>
@@ -36,11 +38,11 @@ export const StudioToolbar = ({
           <div className="studio-heading">
             <Layers size={17} />
             <div>
-              <strong>Separation workspace</strong>
+              <strong>{t("st.toolbar.workspaceTitle")}</strong>
               <span>
                 {activeProject
-                  ? `${tracks.length} stems · ${models.length} sources`
-                  : "Build, compare, and mix your stems"}
+                  ? t("st.toolbar.stemsSources", { tracks: tracks.length, models: models.length })
+                  : t("st.toolbar.workspaceSubtitle")}
               </span>
             </div>
           </div>
@@ -52,14 +54,14 @@ export const StudioToolbar = ({
             <label className="studio-search">
               <Search size={14} />
               <input
-                aria-label="Search stems"
-                placeholder="Find a stem…"
+                aria-label={t("st.toolbar.searchAria")}
+                placeholder={t("st.toolbar.searchPlaceholder")}
                 value={trackSearch}
                 onChange={(event) => setTrackSearch(event.target.value)}
               />
               {trackSearch && (
                 <button
-                  aria-label="Clear stem search"
+                  aria-label={t("st.toolbar.clearSearchAria")}
                   onClick={() => setTrackSearch("")}
                 >
                   ×
@@ -67,11 +69,11 @@ export const StudioToolbar = ({
               )}
             </label>
             <select
-              aria-label="Filter stems by separation model"
+              aria-label={t("st.toolbar.filterAria")}
               value={modelFilter}
               onChange={(event) => setModelFilter(event.target.value)}
             >
-              <option value="all">All sources</option>
+              <option value="all">{t("st.toolbar.allSources")}</option>
               {models.map((model) => (
                 <option key={model} value={model}>
                   {model}
@@ -86,10 +88,10 @@ export const StudioToolbar = ({
             aria-expanded={showLayoutControls}
             aria-controls="studio-layout-controls"
             onClick={() => setShowLayoutControls((value) => !value)}
-            title="Track height, panel sizes and layout"
+            title={t("st.toolbar.viewTitle")}
           >
             <SlidersHorizontal size={14} />
-            <span>View</span>
+            <span>{t("st.toolbar.view")}</span>
           </button>
         </div>
       </div>

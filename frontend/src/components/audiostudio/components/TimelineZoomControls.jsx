@@ -1,11 +1,13 @@
 import React from "react";
 import { ZoomIn, ZoomOut, Maximize } from "lucide-react";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 export const MIN_ZOOM = 1.0;
 export const MAX_ZOOM = 5.0;
 
 /** Zoom cluster that lives on the timeline ruler, next to the thing it changes. */
 export function TimelineZoomControls({ zoomLevel, setZoomLevel, onFit }) {
+  const { t } = useLanguage();
   const btn =
     "px-2.5 py-1.5 text-emerald-400 hover:text-emerald-200 rounded hover:bg-emerald-500/15 transition disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-emerald-400";
   return (
@@ -19,8 +21,8 @@ export function TimelineZoomControls({ zoomLevel, setZoomLevel, onFit }) {
         className={btn}
         disabled={zoomLevel <= MIN_ZOOM}
         onClick={() => setZoomLevel((z) => Math.max(MIN_ZOOM, z - 0.5))}
-        title="Zoom out (Ctrl + scroll)"
-        aria-label="Zoom out timeline"
+        title={t("st.zoom.outTitle")}
+        aria-label={t("st.zoom.outAria")}
       >
         <ZoomOut className="h-4 w-4" />
       </button>
@@ -32,8 +34,8 @@ export function TimelineZoomControls({ zoomLevel, setZoomLevel, onFit }) {
         className={btn}
         disabled={zoomLevel >= MAX_ZOOM}
         onClick={() => setZoomLevel((z) => Math.min(MAX_ZOOM, z + 0.5))}
-        title="Zoom in (Ctrl + scroll)"
-        aria-label="Zoom in timeline"
+        title={t("st.zoom.inTitle")}
+        aria-label={t("st.zoom.inAria")}
       >
         <ZoomIn className="h-4 w-4" />
       </button>
@@ -42,10 +44,10 @@ export function TimelineZoomControls({ zoomLevel, setZoomLevel, onFit }) {
         type="button"
         className={`${btn} flex items-center gap-1.5 px-3 text-[11px] font-semibold`}
         onClick={onFit}
-        title="Fit whole project in the window"
-        aria-label="Fit project to window"
+        title={t("st.zoom.fitTitle")}
+        aria-label={t("st.zoom.fitAria")}
       >
-        <Maximize className="h-3.5 w-3.5" /> Fit
+        <Maximize className="h-3.5 w-3.5" /> {t("st.zoom.fit")}
       </button>
     </div>
   );

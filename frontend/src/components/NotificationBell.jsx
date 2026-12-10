@@ -45,8 +45,10 @@ import { Bell, Check, CheckCheck, Trash2, X, Download } from 'lucide-react';
 import axios from 'axios';
 import { useNotifications } from '../contexts/NotificationContext';
 import { BACKEND_URL } from '../config';
+import { useLanguage } from '../i18n/LanguageContext';
 
 const NotificationBell = () => {
+    const { t } = useLanguage();
     const {
         notifications,
         unreadCount,
@@ -63,13 +65,13 @@ const NotificationBell = () => {
     const getTimeAgo = (timestamp) => {
         if (!timestamp) return '';
         const seconds = Math.floor(Date.now() / 1000 - timestamp);
-        if (seconds < 60) return 'just now';
+        if (seconds < 60) return t('notify.justNow');
         const minutes = Math.floor(seconds / 60);
-        if (minutes < 60) return `${minutes}m ago`;
+        if (minutes < 60) return t('notify.minutesAgo', { n: minutes });
         const hours = Math.floor(minutes / 60);
-        if (hours < 24) return `${hours}h ago`;
+        if (hours < 24) return t('notify.hoursAgo', { n: hours });
         const days = Math.floor(hours / 24);
-        return `${days}d ago`;
+        return t('notify.daysAgo', { n: days });
     };
 
     return (
@@ -122,10 +124,10 @@ const NotificationBell = () => {
                             <div className="p-4 border-b border-white/10 flex items-center justify-between">
                                 <div className="flex items-center space-x-2">
                                     <Bell className="w-5 h-5 text-gray-400" />
-                                    <h3 className="text-white font-bold">Notifications</h3>
+                                    <h3 className="text-white font-bold">{t('notify.title')}</h3>
                                     {unreadCount > 0 && (
                                         <span className="px-2 py-0.5 bg-red-500/20 text-red-400 text-xs font-bold rounded-full">
-                                            {unreadCount} new
+                                            {t('notify.newCount', { count: unreadCount })}
                                         </span>
                                     )}
                                 </div>
@@ -140,7 +142,7 @@ const NotificationBell = () => {
                                             }
                                         }}
                                         className="p-1.5 hover:bg-primary-500/20 text-gray-400 hover:text-primary-400 rounded-lg transition-all"
-                                        title="Send test notification"
+                                        title={t('notify.sendTest')}
                                     >
                                         <Bell className="w-4 h-4" />
                                     </button>
@@ -148,7 +150,7 @@ const NotificationBell = () => {
                                         <button
                                             onClick={markAllRead}
                                             className="p-1.5 hover:bg-white/5 text-gray-400 hover:text-white rounded-lg transition-all"
-                                            title="Mark all as read"
+                                            title={t('notify.markAllRead')}
                                         >
                                             <CheckCheck className="w-4 h-4" />
                                         </button>
@@ -157,7 +159,7 @@ const NotificationBell = () => {
                                         <button
                                             onClick={clearAll}
                                             className="p-1.5 hover:bg-red-500/20 text-gray-400 hover:text-red-400 rounded-lg transition-all"
-                                            title="Clear all"
+                                            title={t('notify.clearAll')}
                                         >
                                             <Trash2 className="w-4 h-4" />
                                         </button>
@@ -178,7 +180,7 @@ const NotificationBell = () => {
                                         <div className="w-16 h-16 bg-dark-800 rounded-full flex items-center justify-center mx-auto mb-3">
                                             <Bell className="w-8 h-8 text-gray-600" />
                                         </div>
-                                        <p className="text-gray-500 text-sm">No notifications yet</p>
+                                        <p className="text-gray-500 text-sm">{t('notify.empty')}</p>
                                     </div>
                                 ) : (
                                     <div className="divide-y divide-white/5">
@@ -231,7 +233,7 @@ const NotificationBell = () => {
                                                                         className="text-[10px] text-primary-400 hover:text-primary-300 transition-colors flex items-center space-x-1"
                                                                     >
                                                                         <Download className="w-2.5 h-2.5" />
-                                                                        <span>Open file</span>
+                                                                        <span>{t('notify.openFile')}</span>
                                                                     </button>
                                                                 </>
                                                             )}

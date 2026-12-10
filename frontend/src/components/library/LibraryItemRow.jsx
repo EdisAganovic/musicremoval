@@ -20,6 +20,7 @@ import { libraryAPI } from "../../api/index.js";
 import { getModelDisplayInfo } from "./libraryConstants.js";
 import toast from "react-hot-toast";
 import { formatBytes } from "./libraryUtils.js";
+import { useLanguage } from "../../i18n/LanguageContext";
 
 export const LibraryItemRow = ({
   item,
@@ -47,6 +48,7 @@ export const LibraryItemRow = ({
   onRedownload,
   tags,
 }) => {
+  const { t } = useLanguage();
   return (
     <tr
       data-task-id={item.task_id}
@@ -114,7 +116,7 @@ export const LibraryItemRow = ({
               e.stopPropagation();
               handlePlayInBrowser(item);
             }}
-            title="Play in browser"
+            title={t("lib.row.playInBrowser")}
           >
             {isCurrentTrack && isPlaying ? (
               <span className="flex space-x-0.5 items-end h-4">
@@ -140,15 +142,15 @@ export const LibraryItemRow = ({
                 isCurrentTrack ? "text-emerald-400 font-bold" : "text-white"
               }`}
               style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}
-              title={item.result_files?.[0]?.split(/[\\/]/).pop() || "Untitled"}
+              title={item.result_files?.[0]?.split(/[\\/]/).pop() || t("lib.row.untitled")}
             >
-              {item.result_files?.[0]?.split(/[\\/]/).pop() || "Untitled"}
+              {item.result_files?.[0]?.split(/[\\/]/).pop() || t("lib.row.untitled")}
             </span>
             {item.missing && (
               <div className="flex flex-wrap items-center gap-1 mt-1">
-                <span className="flex items-center gap-1 rounded-md border border-red-500/30 bg-red-500/10 px-1.5 py-0.5 text-[10px] font-bold text-red-300" title="The file is no longer on disk">
+                <span className="flex items-center gap-1 rounded-md border border-red-500/30 bg-red-500/10 px-1.5 py-0.5 text-[10px] font-bold text-red-300" title={t("lib.row.missingTitle")}>
                   <AlertTriangle className="w-3 h-3" />
-                  File missing
+                  {t("lib.row.missingBadge")}
                 </span>
                 {(item.source_url || item.url) && onRedownload && (
                   <button
@@ -158,10 +160,10 @@ export const LibraryItemRow = ({
                       onRedownload(item);
                     }}
                     className="flex items-center gap-1 rounded-md border border-primary-400/40 bg-primary-500/15 px-1.5 py-0.5 text-[10px] font-bold text-primary-200 hover:bg-primary-500/30 cursor-pointer"
-                    title="Download it again from the original link"
+                    title={t("lib.row.redownloadTitle")}
                   >
                     <Download className="w-3 h-3" />
-                    Re-download
+                    {t("lib.row.redownload")}
                   </button>
                 )}
               </div>
@@ -176,19 +178,19 @@ export const LibraryItemRow = ({
                       openProject?.(processInfo.project.id);
                     }}
                     className="flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300 hover:bg-emerald-500/20 cursor-pointer"
-                    title={`Open Studio project "${processInfo.project.name}"`}
+                    title={t("lib.row.openStudioProjectTitle", { name: processInfo.project.name })}
                   >
                     <Sliders className="w-3 h-3" />
-                    Project · {processInfo.project.track_count} stems
+                    {processInfo.project.name} · {processInfo.project.track_count}
                   </button>
                 )}
                 {duplicateCount > 1 && (
                   <span
                     className="flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-300"
-                    title="Identical files exist in the library"
+                    title={t("lib.row.dupTitle")}
                   >
                     <Copy className="w-3 h-3" />
-                    Duplicate ×{duplicateCount}
+                    ×{duplicateCount}
                   </span>
                 )}
               </div>
@@ -276,11 +278,7 @@ export const LibraryItemRow = ({
               e.stopPropagation();
               handlePlayInBrowser(item);
             }}
-            title={
-              isCurrentTrack && isPlaying
-                ? "Playing in browser"
-                : "Play in browser"
-            }
+            title={t("lib.row.playInBrowser")}
           >
             <PlayCircle className="w-3.5 h-3.5" />
           </button>
@@ -292,8 +290,8 @@ export const LibraryItemRow = ({
                 e.stopPropagation();
                 handleContextMenu(e, item);
               }}
-              title="More actions"
-              aria-label="More actions"
+              title={t("lib.row.moreActions")}
+              aria-label={t("lib.row.moreActions")}
             >
               <MoreHorizontal className="w-4 h-4" />
             </button>
@@ -305,7 +303,7 @@ export const LibraryItemRow = ({
                 e.stopPropagation();
                 openInStudio?.(item);
               }}
-              title={processInfo?.project ? "Open the Studio project" : "Open in Audio Studio"}
+              title={processInfo?.project ? t("lib.row.openStudioProject") : t("lib.row.openInStudio")}
             >
               <Sliders className="w-3.5 h-3.5" />
             </button>
@@ -318,7 +316,7 @@ export const LibraryItemRow = ({
                 e.stopPropagation();
                 openSourceLink(item);
               }}
-              title="Open the original link (where it was downloaded from)"
+              title={t("lib.row.openOriginalLink")}
             >
               <Link className="w-3.5 h-3.5" />
             </button>
@@ -341,10 +339,10 @@ export const LibraryItemRow = ({
                 if (targetPath) {
                   onSeparate?.(targetPath);
                 } else {
-                  toast.error("File path not found");
+                  toast.error(t("lib.row.pathNotFound"));
                 }
               }}
-              title="Separate vocals"
+              title={t("lib.row.separateVocals")}
             >
               <AudioLines className="w-4 h-4" />
             </button>
@@ -360,10 +358,10 @@ export const LibraryItemRow = ({
               if (targetPath) {
                 onAnalyze?.(targetPath);
               } else {
-                toast.error("File path not found");
+                toast.error(t("lib.row.pathNotFound"));
               }
             }}
-            title="Analyze Speech & Music"
+            title={t("lib.row.analyzeSpeechMusic")}
           >
             <Sparkles className="w-4 h-4" />
           </button>
@@ -376,9 +374,9 @@ export const LibraryItemRow = ({
               e.stopPropagation();
               libraryAPI
                 .openFolder(item.result_files?.[0])
-                .catch(() => toast.error("Cannot open folder."));
+                .catch(() => toast.error(t("lib.row.cannotOpenFolder")));
             }}
-            title="Folder"
+            title={t("lib.row.folder")}
           >
             <FolderOpen className="w-3.5 h-3.5" />
           </button>
@@ -390,7 +388,7 @@ export const LibraryItemRow = ({
               e.stopPropagation();
               handleDelete(item.task_id, item.result_files?.[0]);
             }}
-            title="Delete"
+            title={t("lib.row.delete")}
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>

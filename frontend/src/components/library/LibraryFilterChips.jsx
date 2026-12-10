@@ -1,9 +1,12 @@
 import React from "react";
 import { TYPE_FILTERS, formatBytes } from "./libraryUtils.js";
+import { useLanguage } from "../../i18n/LanguageContext";
 
 // Quick filters with live counts, e.g. "Not processed 42".
-export const LibraryFilterChips = ({ typeFilter, setTypeFilter, counts, reclaimableBytes, tagList = [], tagFilter, setTagFilter }) => (
-  <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter files">
+export const LibraryFilterChips = ({ typeFilter, setTypeFilter, counts, reclaimableBytes, tagList = [], tagFilter, setTagFilter }) => {
+  const { t } = useLanguage();
+  return (
+  <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t("lib.filter.ariaGroup")}>
     {TYPE_FILTERS.map((f) => {
       const active = typeFilter === f.id;
       const count = counts[f.id];
@@ -21,11 +24,11 @@ export const LibraryFilterChips = ({ typeFilter, setTypeFilter, counts, reclaima
           }`}
           title={
             f.id === "duplicates" && reclaimableBytes
-              ? `Identical files you could delete to free ${formatBytes(reclaimableBytes)}`
+              ? t("lib.filter.dupTitle", { size: formatBytes(reclaimableBytes) })
               : undefined
           }
         >
-          {f.label}
+          {t(`lib.filter.${f.id}`)}
           <span className={`font-mono text-[10px] ${active ? "text-primary-300" : "text-gray-500"}`}>
             {count ?? 0}
           </span>
@@ -49,7 +52,7 @@ export const LibraryFilterChips = ({ typeFilter, setTypeFilter, counts, reclaima
               ? "border-amber-400/60 bg-amber-500/20 text-amber-200"
               : "border-white/10 bg-dark-800/80 text-gray-400 hover:bg-dark-700 hover:text-white"
           }`}
-          title={active ? "Show all tags again" : `Show only files tagged #${tag}`}
+          title={active ? t("lib.filter.tagClearTitle") : t("lib.filter.tagOnlyTitle", { tag })}
         >
           #{tag}
           <span className="font-mono text-[10px] text-gray-500">{count}</span>
@@ -57,4 +60,5 @@ export const LibraryFilterChips = ({ typeFilter, setTypeFilter, counts, reclaima
       );
     })}
   </div>
-);
+  );
+};

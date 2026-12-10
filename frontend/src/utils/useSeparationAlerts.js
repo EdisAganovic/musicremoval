@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import toast from "react-hot-toast";
 import { separationAPI } from "../api/index.js";
+import { translate } from "../i18n";
 
 const KEY = "separation.notify";
 const POLL_MS = 4000;
@@ -47,12 +48,14 @@ export function useSeparationAlerts() {
           .forEach((job) => {
             const ok = job.status === "completed";
             const text = ok
-              ? `${job.filename} is ready${job.processing_time ? ` (took ${span(job.processing_time)})` : ""}`
-              : `${job.filename} failed to separate`;
+              ? job.processing_time
+                ? translate("alerts.readyWithTime", { filename: job.filename, time: span(job.processing_time) })
+                : translate("alerts.ready", { filename: job.filename })
+              : translate("alerts.failed", { filename: job.filename });
             if (ok) toast.success(text, { duration: 7000 });
             else toast.error(text, { duration: 9000 });
             if (getNotifyEnabled() && document.hidden) {
-              try { new Notification(ok ? "Separation finished" : "Separation failed", { body: text }); } catch { /* blocked */ }
+              try { new Notification(ok ? translate("alerts.notifFinished") : translate("alerts.notifFailed"), { body: text }); } catch { /* blocked */ }
             }
           });
       } catch {

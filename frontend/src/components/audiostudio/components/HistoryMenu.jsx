@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { History } from "lucide-react";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 const timeLabel = (at) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 // Clock button that lists every edit of the session; click one to go back (or forward) to it.
 export function HistoryMenu({ history, historyIdx, onJump }) {
+  const { t } = useLanguage();
   const [pos, setPos] = useState(null);
   const buttonRef = useRef(null);
   const popRef = useRef(null);
@@ -49,8 +51,8 @@ export function HistoryMenu({ history, historyIdx, onJump }) {
         onClick={toggle}
         disabled={history.length < 2}
         aria-expanded={open}
-        aria-label="Edit history"
-        title="Edit history: go back to any earlier step"
+        aria-label={t("st.hist.aria")}
+        title={t("st.hist.title")}
         className="p-1 text-gray-400 hover:text-white disabled:opacity-30 rounded hover:bg-white/5 transition"
       >
         <History className="w-3.5 h-3.5" />
@@ -60,12 +62,12 @@ export function HistoryMenu({ history, historyIdx, onJump }) {
           <div
             ref={popRef}
             role="listbox"
-            aria-label="Edit history"
+            aria-label={t("st.hist.aria")}
             style={{ position: "fixed", left: pos.left, top: pos.top, width: 300, zIndex: 1000 }}
             className="max-h-80 overflow-y-auto rounded-lg border border-gray-600 bg-[#0b1220] py-1 shadow-2xl"
           >
             <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-gray-500">
-              Newest first · click to go back
+              {t("st.hist.header")}
             </div>
             {entries.map((entry) => {
               const current = entry.index === historyIdx;

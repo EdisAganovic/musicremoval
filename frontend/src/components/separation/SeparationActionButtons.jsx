@@ -1,5 +1,6 @@
 import React from "react";
 import { Loader2, PlayCircle } from "lucide-react";
+import { useLanguage } from "../../i18n/LanguageContext";
 
 export const SeparationActionButtons = ({
   processingMode,
@@ -9,6 +10,7 @@ export const SeparationActionButtons = ({
   status,
   file,
 }) => {
+  const { t } = useLanguage();
   return (
     <>
       {/* Start Button - Folder Mode */}
@@ -44,10 +46,8 @@ export const SeparationActionButtons = ({
               )}
               <span>
                 {status === "processing"
-                  ? "Processing..."
-                  : `Start Batch (${
-                      batchFiles.filter((f) => f.selected).length
-                    } files)`}
+                  ? t("sep.v1.processingInProgress")
+                  : t("sep.v1.startBatchFiles", { count: batchFiles.filter((f) => f.selected).length })}
               </span>
             </span>
           </button>
@@ -96,8 +96,8 @@ export const SeparationActionButtons = ({
               )}
               <span>
                 {status === "processing" || status === "pending"
-                  ? "Processing..."
-                  : "Start Separation"}
+                  ? t("sep.v1.processingInProgress")
+                  : t("sep.v1.startSeparation")}
               </span>
             </span>
           </button>

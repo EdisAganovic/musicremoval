@@ -88,8 +88,10 @@ import { FolderBatchPanel } from "./separation/FolderBatchPanel";
 import { SeparationV2View } from "./separation/SeparationV2View";
 import { FileMetadataCard } from "./separation/FileMetadataCard";
 import { SeparationActionButtons } from "./separation/SeparationActionButtons";
+import { useLanguage } from '../i18n/LanguageContext';
 
 const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileCleared, onClearInitialFile, externalBatchId, initialBatchId, onExternalBatchConsumed, onClearBatchId, onSendToStudio }) => {
+  const { t } = useLanguage();
   const { connected: wsConnected, tasks: wsTasks } = useLiveEvents();
   const activeLibraryFile = libraryFile || initialFilePath;
   const activeBatchId = externalBatchId || initialBatchId;
@@ -161,7 +163,7 @@ const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileC
       type: isVideo ? 'video' : 'vocal',
       badge: isVideo ? 'NO-MUSIC VIDEO' : 'VOCALS'
     });
-    toast.success(`Playing ${isVideo ? 'video' : 'vocals'} in browser: ${fileName}`);
+    toast.success(t('sep.toastPlayingBrowser', { kind: isVideo ? t('sep.kindVideo') : t('sep.kindVocals'), name: fileName }));
   };
 
   const handlePlayInstrumentalInBrowser = () => {
@@ -174,7 +176,7 @@ const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileC
       type: 'instrumental',
       badge: 'INSTRUMENTAL'
     });
-    toast.success(`Playing instrumental in browser: ${fileName}`);
+    toast.success(t('sep.toastPlayingInst', { name: fileName }));
   };
 
   const fileInputRef = useRef(null);
@@ -320,7 +322,7 @@ const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileC
   const handleCancelQueue = async () => {
     try {
       await axios.post(`${BACKEND_URL}/api/separation-queue/clear`);
-      toast.success("Separation queue cleared");
+      toast.success(t('sep.toastQueueCleared'));
     } catch (_) { }
     handleReset();
   };
@@ -361,7 +363,7 @@ const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileC
       setDetailedTimings(data.timings);
       setInstrumentalFile(data.instrumental_file || null);
     } else if (data.status === "failed" || data.status === "error") {
-      setError("Process failed: Check backend logs.");
+      setError(t('sep.errProcessFailed'));
       setStatus("error");
     }
   }, [wsConnected, wsTasks, taskId, status]);
@@ -402,7 +404,7 @@ const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileC
             setInstrumentalFile(data.instrumental_file || null);
             clearInterval(interval);
           } else if (data.status === "failed" || data.status === "error") {
-            setError("Process failed: Check backend logs.");
+            setError(t('sep.errProcessFailed'));
             clearInterval(interval);
             setStatus("error");
           }
@@ -414,7 +416,7 @@ const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileC
           // instead of claiming success with no results.
           if (err.response?.status === 404) {
             if (consecutiveErrors > 15) {
-              setError("Task not found on the backend (it may have restarted). Please run it again.");
+              setError(t('sep.errTaskNotFound'));
               setStatus("error");
               clearInterval(interval);
             }
@@ -423,7 +425,7 @@ const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileC
 
           // Show error after 30 consecutive failures
           if (consecutiveErrors >= 30) {
-            setError("Connection lost to backend. Refresh page to reconnect.");
+            setError(t('sep.errConnectionLost'));
             setStatus("error");
             clearInterval(interval);
           }
@@ -465,17 +467,17 @@ const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileC
           const failedCount = batch.files.filter(f => f.status === "failed").length;
 
           if (processingCount > 0) {
-            setCurrentStep(`Processing: ${completedCount + failedCount + 1} / ${batch.total_files} files...`);
+            setCurrentStep(t('sep.stepBatchProgress', { current: completedCount + failedCount + 1, total: batch.total_files }));
           }
 
           if (batch.processed >= batch.total_files) {
             clearInterval(interval);
             if (batch.success > 0) {
               setStatus("completed");
-              setCurrentStep(`Batch complete: ${batch.success} succeeded, ${batch.failed} failed`);
+              setCurrentStep(t('sep.stepBatchComplete', { success: batch.success, failed: batch.failed }));
             } else {
               setStatus("error");
-              setError("All files in batch failed to process");
+              setError(t('sep.errBatchAllFailed'));
             }
           }
         } catch (err) {
@@ -483,7 +485,7 @@ const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileC
 
           // Show error after 3 consecutive failures
           if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
-            setError("Connection lost to backend. Refresh page to reconnect.");
+            setError(t('sep.errConnectionLost'));
             setStatus("error");
             clearInterval(interval);
           }
@@ -542,7 +544,7 @@ const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileC
       if (err.response?.data?.detail) {
         setError(err.response.data.detail);
       } else {
-        setError("Failed to scan folder. Make sure it contains media files.");
+        setError(t('sep.errScanFolder'));
       }
       setBatchFiles([]);
     } finally {
@@ -573,16 +575,14 @@ const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileC
 
   const handleStartBatchProcessing = async () => {
     if (!queueId) {
-      setError("No queue ID - please scan folder first");
+      setError(t('sep.errNoQueueId'));
       return;
     }
 
     try {
       const selectedFiles = batchFiles.filter(f => f.selected).map(f => f.file_path);
       if (selectedFiles.length === 0) {
-        // Assuming toast is available, otherwise use setError
-        // toast.error("Please select at least one file");
-        setError("Please select at least one file");
+        setError(t('sep.errSelectOneFile'));
         return;
       }
 
@@ -612,7 +612,7 @@ const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileC
       if (err.response?.data?.detail) {
         setError(err.response.data.detail);
       } else {
-        setError("Failed to start batch processing");
+        setError(t('sep.errStartBatch'));
       }
       setStatus("error");
     }
@@ -632,7 +632,7 @@ const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileC
     try {
       if (libraryFilePath) {
         // Library file processing
-        setCurrentStep("Starting separation...");
+        setCurrentStep(t('sep.stepStarting'));
         setProgress(0);
 
         const response = await axios.post(`${BACKEND_URL}/api/separate-file`, {
@@ -676,7 +676,7 @@ const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileC
         }
 
         setStatus("uploading");
-        setCurrentStep("Transferring file...");
+        setCurrentStep(t('sep.stepTransferring'));
         setProgress(0);
 
         const response = await axios.post(`${BACKEND_URL}/api/separate`, formData, {
@@ -690,7 +690,7 @@ const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileC
             if (percentCompleted < 100) {
               setProgress(percentCompleted);
             } else {
-              setCurrentStep("Upload complete. Queuing task...");
+              setCurrentStep(t('sep.stepUploadComplete'));
             }
           },
         });
@@ -812,10 +812,10 @@ const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileC
   return (
     <div className="space-y-6 max-w-2xl mx-auto">
       <div className="flex items-center justify-between rounded-xl border border-white/10 bg-dark-900/60 px-3 py-2">
-        <span className="text-xs font-bold text-gray-400">Separation interface</span>
+        <span className="text-xs font-bold text-gray-400">{t('sep.v1.interfaceLabel')}</span>
         <div className="flex rounded-lg bg-dark-800 p-1 text-xs font-bold">
           <button className="rounded-md bg-primary-600 px-3 py-1.5 text-white">V1</button>
-          <button onClick={() => selectInterfaceVersion("v2")} className="rounded-md px-3 py-1.5 text-gray-400 hover:text-white">Try V2</button>
+          <button onClick={() => selectInterfaceVersion("v2")} className="rounded-md px-3 py-1.5 text-gray-400 hover:text-white">{t('sep.v1.tryV2')}</button>
         </div>
       </div>
       {/* Processing Mode Selection */}
@@ -828,7 +828,7 @@ const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileC
             }`}
         >
           <UploadCloud className="w-4 h-4" />
-          <span>Single File</span>
+          <span>{t('sep.v1.singleFile')}</span>
         </button>
         <button
           onClick={() => { setProcessingMode("folder"); setFile(null); }}
@@ -838,7 +838,7 @@ const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileC
             }`}
         >
           <FolderInput className="w-4 h-4" />
-          <span>Process Folder</span>
+          <span>{t('sep.v1.processFolder')}</span>
         </button>
       </div>
 

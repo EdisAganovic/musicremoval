@@ -16,6 +16,7 @@ import { SeparationTimeCards } from "./SeparationTimeCards";
 import { formatSpan, parseDurationText } from "./separationFormat";
 import { separationAPI } from "../../api/index.js";
 import GpuWorkloadStats from "../GpuWorkloadStats";
+import { useLanguage } from "../../i18n/LanguageContext";
 
 export const SeparationV2View = ({
   status,
@@ -66,6 +67,7 @@ export const SeparationV2View = ({
   onSendToStudio,
   onUseFile,
 }) => {
+  const { t } = useLanguage();
   const isBusy = ["uploading", "processing", "pending"].includes(status);
   const selectedBatchCount = batchFiles.filter((item) => item.selected).length;
 
@@ -109,12 +111,12 @@ export const SeparationV2View = ({
       <div className="grid gap-4 lg:grid-cols-2 lg:items-stretch">
         <section className="order-2 flex w-full flex-col rounded-2xl border border-white/10 bg-dark-900/60 p-3 shadow-xl">
           <p className="mb-2 px-1 text-[10px] font-black uppercase tracking-widest text-gray-500">
-            Source file or folder
+            {t("sep.sourceHeader")}
           </p>
           <div className="mb-4 flex rounded-xl bg-dark-800 p-1">
             {[
-              { id: "single", label: "Single file", icon: UploadCloud },
-              { id: "folder", label: "Folder", icon: FolderInput },
+              { id: "single", label: t("sep.modeSingle"), icon: UploadCloud },
+              { id: "folder", label: t("sep.modeFolder"), icon: FolderInput },
             ].map((modeOption) => {
               const Icon = modeOption.icon;
               const { id, label } = modeOption;
@@ -167,7 +169,7 @@ export const SeparationV2View = ({
                   <div className="mt-1 flex flex-wrap items-center justify-center gap-2 text-xs text-emerald-400">
                     <span>
                       {libraryFilePath
-                        ? "From Library — ready"
+                        ? t("sep.fromLibraryReady")
                         : `${(file.size / (1024 * 1024)).toFixed(1)} MB`}
                     </span>
                     {metadata?.duration && (
@@ -188,7 +190,7 @@ export const SeparationV2View = ({
                       onClick={handleReset}
                       className="mt-3 text-xs font-bold text-gray-400 hover:text-white"
                     >
-                      Choose another file
+                      {t("sep.chooseAnother")}
                     </button>
                   )}
                 </>
@@ -199,10 +201,10 @@ export const SeparationV2View = ({
                 >
                   <UploadCloud className="mx-auto mb-2 h-7 w-7 text-primary-400" />
                   <span className="text-sm font-bold text-white">
-                    Choose audio or video
+                    {t("sep.chooseAudioOrVideo")}
                   </span>
                   <span className="mt-1 block text-xs text-gray-500">
-                    or drag a file here
+                    {t("sep.orDragHere")}
                   </span>
                 </button>
               )}
@@ -214,7 +216,7 @@ export const SeparationV2View = ({
                   value={folderPath || ""}
                   onChange={(e) => setFolderPath(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && handleFolderScan()}
-                  placeholder="Paste folder path"
+                  placeholder={t("sep.pasteFolderPath")}
                   className="min-w-0 flex-1 rounded-xl border border-white/10 bg-dark-800 px-3 py-2.5 text-xs text-white outline-none focus:border-primary-500"
                 />
                 <button
@@ -222,12 +224,12 @@ export const SeparationV2View = ({
                   disabled={!folderPath || isScanning}
                   className="rounded-xl bg-primary-600 px-4 text-xs font-bold text-white disabled:opacity-50"
                 >
-                  {isScanning ? "Scanning" : "Scan"}
+                  {isScanning ? t("sep.scanning") : t("sep.scan")}
                 </button>
               </div>
               {batchFiles.length > 0 && (
                 <p className="text-xs text-gray-400">
-                  {selectedBatchCount} of {batchFiles.length} files selected
+                  {t("sep.filesSelectedCount", { selected: selectedBatchCount, total: batchFiles.length })}
                 </p>
               )}
             </div>
@@ -238,16 +240,22 @@ export const SeparationV2View = ({
                 {isBusy
                   ? (currentStep && !currentStep.includes("Chunks Done") && !currentStep.startsWith("TIGER-DnR Multi-GPU")
                       ? currentStep
-                      : "Separating audio stems…")
+                      : t("sep.separatingStems"))
                   : processingMode === "single"
                   ? file
                     ? estimate
-                      ? `Ready · about ${formatSpan(estimate.seconds)} (usually ${formatSpan(estimate.low)}–${formatSpan(estimate.high)}, from ${estimate.based_on} earlier run${estimate.based_on !== 1 ? "s" : ""})`
-                      : "Ready to separate"
-                    : "Choose a file to begin"
+                      ? t("sep.readyWithEstimate", {
+                          est: formatSpan(estimate.seconds),
+                          low: formatSpan(estimate.low),
+                          high: formatSpan(estimate.high),
+                          runs: estimate.based_on,
+                          plural: estimate.based_on !== 1 ? "s" : "",
+                        })
+                      : t("sep.readyToSeparate")
+                    : t("sep.chooseFileToBegin")
                   : batchFiles.length
-                  ? `${selectedBatchCount} files ready`
-                  : "Scan a folder to begin"}
+                  ? t("sep.filesReady", { count: selectedBatchCount })
+                  : t("sep.scanFolderToBegin")}
               </div>
               <button
                 onClick={
@@ -267,17 +275,17 @@ export const SeparationV2View = ({
                   <PlayCircle className="h-5 w-5" />
                 )}{" "}
                 {isBusy
-                  ? "Processing…"
+                  ? t("sep.processing")
                   : processingMode === "single"
-                  ? "Start separation"
-                  : `Start batch (${selectedBatchCount})`}
+                  ? t("sep.startSeparation")
+                  : t("sep.startBatchCount", { count: selectedBatchCount })}
               </button>
             </div>
             {isBusy || status === "completed" ? (
               <div className="mt-3">
                 <div className="mb-1 flex justify-between text-xs text-gray-400">
                   <span>
-                    {status === "completed" ? "Complete" : "Progress"}
+                    {status === "completed" ? t("sep.complete") : t("sep.progress")}
                   </span>
                   <span>{Math.round(progress)}%</span>
                 </div>
@@ -296,10 +304,10 @@ export const SeparationV2View = ({
           <SeparationPresets current={currentSettings} onApply={applyPreset} disabled={isBusy} />
           <div className="flex items-center justify-between">
             <label className="text-[10px] font-black uppercase tracking-widest text-gray-500">
-              1. Choose model
+              {t("sep.stepChooseModel")}
             </label>
             <span className="text-[10px] text-primary-300">
-              {model === "both" ? "Recommended" : "Selected"}
+              {model === "both" ? t("sep.recommended") : t("sep.selected")}
             </span>
           </div>
           <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5">
@@ -330,7 +338,7 @@ export const SeparationV2View = ({
           <div className="mt-3">
             <div className="rounded-xl border border-white/5 bg-dark-800/50 p-3">
               <p className="mb-2 text-[10px] font-black uppercase tracking-widest text-gray-500">
-                Model settings
+                {t("sep.modelSettings")}
               </p>
               {model === "roformer" ? (
                 <select
@@ -340,14 +348,14 @@ export const SeparationV2View = ({
                 >
                   {ROFORMER_MODELS.map((item) => (
                     <option key={item.id} value={item.id}>
-                      {item.name}
+                      {item.key ? t(`sep.roformer.${item.key}.name`) : item.name}
                     </option>
                   ))}
                 </select>
               ) : model === "tiger" ? (
                 <>
                   <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-gray-300">
-                    What to keep <InfoHint topic="tigerTargets" />
+                    {t("sep.whatToKeep")} <InfoHint topic="tigerTargets" />
                   </div>
                   <select
                     value={tigerTarget}
@@ -356,33 +364,33 @@ export const SeparationV2View = ({
                   >
                     {TIGER_TARGETS.map((item) => (
                       <option key={item.id} value={item.id}>
-                        {item.name}
+                        {item.nameKey ? t(item.nameKey) : item.name}
                       </option>
                     ))}
                   </select>
                   <label className="mt-2 flex items-center justify-between text-xs text-gray-300">
-                    <span>Quality overlap</span>
+                    <span>{t("sep.qualityOverlap")}</span>
                     <select
                       value={tigerOverlap}
                       onChange={(e) => setTigerOverlap(Number(e.target.value))}
                       className="rounded bg-dark-900 p-1"
                     >
-                      <option value={50}>50% Fast</option>
-                      <option value={75}>75% Ultra HQ</option>
+                      <option value={50}>{t("sep.overlap50")}</option>
+                      <option value={75}>{t("sep.overlap75")}</option>
                     </select>
                   </label>
                 </>
               ) : (
                 <p className="py-2 text-xs text-gray-500">
-                  No extra settings for this model.
+                  {t("sep.noExtraSettings")}
                 </p>
               )}
               {["spleeter", "both"].includes(model) && (
                 <label className="mt-2 flex cursor-pointer items-center justify-between rounded-lg border border-amber-500/20 bg-amber-500/5 px-2.5 py-2 text-xs text-amber-100">
                   <span>
-                    <strong className="block">Skip Docker image</strong>
+                    <strong className="block">{t("sep.skipDocker")}</strong>
                     <span className="text-[10px] text-amber-200/60">
-                      Use the local Spleeter installation
+                      {t("sep.skipDockerDesc")}
                     </span>
                   </span>
                   <input
@@ -397,15 +405,15 @@ export const SeparationV2View = ({
 
             <div className="mt-3 rounded-xl border border-white/5 bg-dark-800/50 p-3">
               <p className="mb-2 text-[10px] font-black uppercase tracking-widest text-gray-500">
-                Output options
+                {t("sep.outputOptions")}
               </p>
               {!isAudioOnlyInput && (
-                <p className="mb-2 text-xs text-gray-400">Video exports: MP4 · H.264 · AAC</p>
+                <p className="mb-2 text-xs text-gray-400">{t("sep.videoExportsNote")}</p>
               )}
               <div className="grid gap-2 sm:grid-cols-2 text-xs text-gray-300">
                 {!isAudioOnlyInput && (
                   <label className="flex cursor-pointer items-center justify-between gap-2 rounded-lg bg-dark-900/60 px-2.5 py-2">
-                    <span className="flex items-center gap-1.5">Copy H.264 video if possible<InfoHint topic="copyVideo" /></span>
+                    <span className="flex items-center gap-1.5">{t("sep.copyVideo")}<InfoHint topic="copyVideo" /></span>
                     <input
                       className="h-4 w-4 accent-primary-500"
                       type="checkbox"
@@ -417,7 +425,7 @@ export const SeparationV2View = ({
                   </label>
                 )}
                 <label className="flex cursor-pointer items-center justify-between gap-2 rounded-lg bg-dark-900/60 px-2.5 py-2">
-                  <span className="flex items-center gap-1.5">Remove silence<InfoHint topic="removeSilence" /></span>
+                  <span className="flex items-center gap-1.5">{t("sep.removeSilence")}<InfoHint topic="removeSilence" /></span>
                   <input
                     className="h-4 w-4 accent-primary-500"
                     type="checkbox"
@@ -428,11 +436,11 @@ export const SeparationV2View = ({
                 {!isAudioOnlyInput && (
                   <label className="flex cursor-pointer items-center justify-between gap-2 rounded-lg bg-dark-900/60 px-2.5 py-2">
                     <span className="flex items-center gap-1">
-                      Super keyframe{" "}
+                      {t("sep.superKeyframe")}{" "}
                       <button
                         type="button"
-                        title="Uses parallel dual-NVENC, chunked video encoding. It can speed up compatible NVIDIA video exports, but does not affect audio-only files."
-                        aria-label="What is Super keyframe?"
+                        title={t("sep.superKeyframeTitle")}
+                        aria-label={t("sep.superKeyframeAria")}
                         className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-gray-500 text-[10px] text-gray-400 hover:border-primary-400 hover:text-primary-300"
                       >
                         ?
@@ -448,7 +456,7 @@ export const SeparationV2View = ({
                 )}
                 {!isAudioOnlyInput && !skipVideoEncoding && (
                   <label className="flex items-center justify-between gap-2 rounded-lg bg-dark-900/60 px-2.5 py-2">
-                    <span>Resolution</span>
+                    <span>{t("sep.resolution")}</span>
                     <select
                       value={resolution}
                       onChange={(e) => setResolution(e.target.value)}
@@ -457,7 +465,7 @@ export const SeparationV2View = ({
                       <option value="4k">4K</option>
                       <option value="1080p">1080p</option>
                       <option value="720p">720p</option>
-                      <option value="original">Original</option>
+                      <option value="original">{t("sep.resOriginal")}</option>
                     </select>
                   </label>
                 )}
@@ -491,22 +499,22 @@ export const SeparationV2View = ({
         <section className="rounded-2xl border border-emerald-500/25 bg-emerald-500/10 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="font-bold text-white">Separation complete</p>
-              <p className="text-xs text-emerald-300">Your result is ready.</p>
+              <p className="font-bold text-white">{t("sep.separationComplete")}</p>
+              <p className="text-xs text-emerald-300">{t("sep.resultReady")}</p>
             </div>
             <div className="flex gap-2">
               <button
                 onClick={handlePlayVocalsInBrowser}
                 className="rounded-lg bg-emerald-500 px-3 py-2 text-xs font-black text-dark-950"
               >
-                Play result
+                {t("sep.playResult")}
               </button>
               {instrumentalFile && (
                 <button
                   onClick={handlePlayInstrumentalInBrowser}
                   className="rounded-lg bg-primary-500 hover:bg-primary-400 px-3 py-2 text-xs font-bold text-dark-950 transition-colors"
                 >
-                  Instrumental
+                  {t("sep.instrumental")}
                 </button>
               )}
             </div>

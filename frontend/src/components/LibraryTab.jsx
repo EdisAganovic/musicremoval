@@ -16,9 +16,11 @@ import { loadTags, saveTags } from './library/libraryTags.js';
 import { loadView, saveView, normalizePath, baseName, stripExt, parseDuration, isVideoLike } from './library/libraryUtils.js';
 import { LibraryContextMenu } from './library/LibraryContextMenu.jsx';
 import { VideoPreviewModal, DeleteConfirmModal, RenameModal, CreateFolderModal } from './library/LibraryModals.jsx';
+import { useLanguage } from '../i18n/LanguageContext';
 
 
 const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onOpenProject, isActive }) => {
+    const { t } = useLanguage();
     // The last view (folder, sort, filter, search) is remembered across reloads
     const [savedView] = useState(() => loadView());
     const [items, setItems] = useState([]);
@@ -286,7 +288,7 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
     const openSourceLink = (item) => {
         const sourceUrl = item?.source_url || item?.url;
         if (!sourceUrl) {
-            toast.error('No original source link was saved for this file.');
+            toast.error(t('lib.toast.noSourceLinkSaved'));
             return;
         }
         window.open(sourceUrl, '_blank', 'noopener,noreferrer');
@@ -295,14 +297,14 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
     const redownload = async (item) => {
         const sourceUrl = item?.source_url || item?.url;
         if (!sourceUrl) {
-            toast.error('No original link was saved for this file.');
+            toast.error(t('lib.toast.noLinkSaved'));
             return;
         }
         try {
             await downloadAPI.start(sourceUrl, item.format === 'video' ? 'video' : 'audio');
-            toast.success('Download started again. It will appear here when finished.');
+            toast.success(t('lib.toast.redownloadStarted'));
         } catch {
-            toast.error('Could not start the download.');
+            toast.error(t('lib.toast.redownloadFailed'));
         }
     };
 
@@ -310,7 +312,7 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
         const filePath = getItemPath(item);
         if (!filePath) {
             console.warn("[Library] Cannot play item - missing file path:", item);
-            toast.error("File path not available");
+            toast.error(t('lib.toast.pathNotAvail'));
             return;
         }
 
@@ -334,7 +336,7 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
             type: isVocal ? 'vocal' : isInstrumental ? 'instrumental' : 'audio',
             badge: ext.toUpperCase()
         });
-        toast.success(`Loading: ${fileName}`);
+        toast.success(t('lib.toast.loadingTrack', { name: fileName }));
     };
 
     const fetchLibrary = async (isInitial = false) => {
@@ -477,11 +479,11 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
 
             // Show success toast with undo
             const fileName = filePath?.split(/[\\/]/).pop() || 'File';
-            toast.success(`Deleted "${fileName}"`);
+            toast.success(t('lib.toast.deletedSingle', { name: fileName }));
             await silentRefresh();
         } catch (err) {
             console.error("Failed to delete file", err);
-            toast.error("Failed to delete file");
+            toast.error(t('lib.toast.deleteSingleErr'));
             // Reload library to restore correct state if delete failed
             await silentRefresh();
         }
@@ -509,7 +511,7 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
             }
 
             // Show success toast
-            toast.success(`Deleted ${deletedItems.length} file${deletedItems.length !== 1 ? 's' : ''}`);
+            toast.success(t('lib.toast.deletedBulk', { count: deletedItems.length, plural: deletedItems.length !== 1 ? 's' : '' }));
 
             // If current filter has no files left, switch to "All Files"
             if (filteredItems.length === selectedItems.length) {
@@ -518,7 +520,7 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
             await silentRefresh();
         } catch (err) {
             console.error("Failed to bulk delete", err);
-            toast.error("Failed to delete files");
+            toast.error(t('lib.toast.deleteBulkErr'));
             // Reload library to restore correct state if delete failed
             await silentRefresh();
         }
@@ -540,12 +542,12 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
             .filter(path => path && !path.toLowerCase().includes('nomusic'));
 
         if (filePaths.length === 0) {
-            toast.error("No eligible files in selection (already-separated files are skipped)");
+            toast.error(t('lib.toast.noEligibleSep'));
             return;
         }
 
         setIsBulkSeparating(true);
-        const loadingToast = toast.loading(`Queuing ${filePaths.length} file${filePaths.length !== 1 ? 's' : ''} for separation...`);
+        const loadingToast = toast.loading(t('lib.toast.queuingSep', { count: filePaths.length, plural: filePaths.length !== 1 ? 's' : '' }));
         try {
             const scanResponse = await separationAPI.scanFileList(filePaths);
             const { queue_id } = scanResponse.data;
@@ -553,12 +555,12 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
             const batchResponse = await separationAPI.processBatch(queue_id, "both");
             const { batch_id } = batchResponse.data;
 
-            toast.success(`Started separating ${filePaths.length} file${filePaths.length !== 1 ? 's' : ''}`, { id: loadingToast });
+            toast.success(t('lib.toast.startedSep', { count: filePaths.length, plural: filePaths.length !== 1 ? 's' : '' }), { id: loadingToast });
             setSelectedItems([]);
             onBulkSeparate?.(batch_id);
         } catch (err) {
             console.error("Failed to start bulk separation", err);
-            toast.error(err.response?.data?.detail || "Failed to start bulk separation", { id: loadingToast });
+            toast.error(err.response?.data?.detail || t('lib.toast.bulkSepErr'), { id: loadingToast });
         } finally {
             setIsBulkSeparating(false);
         }
@@ -573,23 +575,23 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
     const executeRename = async () => {
         if (!renameConfirm || !renameConfirm.newName) return;
 
-        const loadingToast = toast.loading("Renaming file...");
+        const loadingToast = toast.loading(t('lib.toast.renaming'));
         try {
             const { item, newName } = renameConfirm;
             const res = await libraryAPI.rename(item.task_id, newName);
             const newId = res.data?.new_task_id;
-            if (newId) updateTags((t) => { if (t[item.task_id]) { t[newId] = t[item.task_id]; delete t[item.task_id]; } return t; });
-            toast.success(`Renamed file`, { id: loadingToast });
+            if (newId) updateTags((tg) => { if (tg[item.task_id]) { tg[newId] = tg[item.task_id]; delete tg[item.task_id]; } return tg; });
+            toast.success(t('lib.toast.renamed'), { id: loadingToast });
             setRenameConfirm(null);
             await silentRefresh();
         } catch (err) {
             console.error("Failed to rename file", err);
-            toast.error(err.response?.data?.detail || "Failed to rename file", { id: loadingToast });
+            toast.error(err.response?.data?.detail || t('lib.toast.renameErr'), { id: loadingToast });
         }
     };
 
     const executeBulkRename = async (changes) => {
-        const loadingToast = toast.loading(`Renaming ${changes.length} files...`);
+        const loadingToast = toast.loading(t('lib.toast.renamingBulk', { count: changes.length }));
         let done = 0;
         const moved = {};
         for (const { item, newName } of changes) {
@@ -608,8 +610,8 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
         });
         setBulkRenameOpen(false);
         setSelectedItems([]);
-        if (done === changes.length) toast.success(`Renamed ${done} files`, { id: loadingToast });
-        else toast.error(`Renamed ${done} of ${changes.length}. The rest could not be renamed (name taken or file in use).`, { id: loadingToast });
+        if (done === changes.length) toast.success(t('lib.toast.renamedBulk', { count: done }), { id: loadingToast });
+        else toast.error(t('lib.toast.renamedPartial', { done, total: changes.length }), { id: loadingToast });
         await silentRefresh();
     };
 
@@ -654,7 +656,7 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
         try {
             await libraryAPI.openFolder(folderName);
         } catch (err) {
-            toast.error(`Cannot open ${folderName} folder.`);
+            toast.error(t('lib.toast.cannotOpenNamedFolder', { name: folderName }));
         }
     };
 
@@ -730,11 +732,11 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
                 target_category: targetCat,
                 target_subfolder: targetSub
             });
-            toast.success(`Moved ${count} file${count !== 1 ? 's' : ''} to "${targetLabel}"`);
+            toast.success(t('lib.toast.movedFiles', { count, plural: count !== 1 ? 's' : '', target: targetLabel }));
             await silentRefresh();
         } catch (err) {
             console.error("Failed to move files", err);
-            toast.error(err.response?.data?.detail || "Failed to move files");
+            toast.error(err.response?.data?.detail || t('lib.toast.moveErr'));
             // Rollback optimistic change on error
             setItems(previousItems);
         }
@@ -744,7 +746,7 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
         e?.preventDefault();
         const trimmed = newFolderName.trim();
         if (!trimmed) {
-            toast.error("Please enter a folder name");
+            toast.error(t('lib.toast.enterFolderName'));
             return;
         }
 
@@ -763,11 +765,11 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
                 category: newFolderCategory,
                 folder_name: trimmed
             });
-            toast.success(`Created folder "${trimmed}"`);
+            toast.success(t('lib.toast.createdFolder', { name: trimmed }));
             await silentRefresh();
         } catch (err) {
             console.error("Failed to create folder", err);
-            toast.error(err.response?.data?.detail || "Failed to create folder");
+            toast.error(err.response?.data?.detail || t('lib.toast.createFolderErr'));
             await silentRefresh();
         }
     };
@@ -859,15 +861,15 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
         const files = Array.from(fileList || []);
         if (files.length === 0) return;
         const target = selectedFolder.category === 'nomusic' ? '' : (selectedFolder.subfolder || '');
-        const loading = toast.loading(`Importing ${files.length} file${files.length !== 1 ? 's' : ''}...`);
+        const loading = toast.loading(t('lib.toast.importing', { count: files.length, plural: files.length !== 1 ? 's' : '' }));
         try {
             const res = await libraryAPI.importFiles(files, target);
             const saved = res.data?.saved?.length || 0;
             const skipped = res.data?.skipped?.length || 0;
-            toast.success(`Imported ${saved} file${saved !== 1 ? 's' : ''}${skipped ? `, skipped ${skipped} unsupported` : ''}`, { id: loading });
+            toast.success(`${t('lib.toast.imported', { saved, plural: saved !== 1 ? 's' : '' })}${skipped ? t('lib.toast.importedSkipped', { skipped }) : ''}`, { id: loading });
             await handleRefresh();
         } catch (err) {
-            toast.error(err.response?.data?.detail || 'Import failed', { id: loading });
+            toast.error(err.response?.data?.detail || t('lib.toast.importFailed'), { id: loading });
         }
     };
 

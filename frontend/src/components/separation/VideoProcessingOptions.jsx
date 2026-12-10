@@ -1,6 +1,7 @@
 import React from "react";
 import { Video, Scissors, Zap, Monitor } from "lucide-react";
 import { InfoHint } from "../audiostudio/components/InfoHint";
+import { useLanguage } from "../../i18n/LanguageContext";
 
 export const VideoProcessingOptions = ({
   skipVideoEncoding,
@@ -12,6 +13,7 @@ export const VideoProcessingOptions = ({
   resolution,
   setResolution,
 }) => {
+  const { t } = useLanguage();
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-2xl mx-auto mb-6 bg-dark-900/60 p-4 rounded-xl border border-white/5 shadow-inner">
       {/* Left Column */}
@@ -38,7 +40,7 @@ export const VideoProcessingOptions = ({
           <div className="flex flex-col">
             <span className="text-sm font-bold text-gray-200 group-hover:text-white transition-colors flex items-center gap-2">
               <Video className="w-4 h-4 text-emerald-400" />
-              Copy H.264 video if possible
+              {t("sep.copyVideo")}
               <InfoHint topic="copyVideo" />
             </span>
             <span className="text-[10px] text-gray-500">
@@ -69,7 +71,7 @@ export const VideoProcessingOptions = ({
           <div className="flex flex-col">
             <span className="text-sm font-bold text-gray-200 group-hover:text-white transition-colors flex items-center gap-2">
               <Scissors className="w-4 h-4 text-primary-400" />
-              Remove silence
+              {t("sep.removeSilence")}
               <InfoHint topic="removeSilence" />
             </span>
             <span className="text-[10px] text-gray-500">
@@ -105,7 +107,7 @@ export const VideoProcessingOptions = ({
           <div className="flex flex-col">
             <span className="text-sm font-bold text-gray-200 group-hover:text-white transition-colors flex items-center gap-2">
               <Zap className="w-4 h-4 text-amber-400" />
-              Super keyframe
+              {t("sep.superKeyframe")}
             </span>
             <span className="text-[10px] text-gray-500">
               Parallel dual-NVENC chunked encode
@@ -119,7 +121,7 @@ export const VideoProcessingOptions = ({
             <div className="flex flex-col">
               <span className="text-sm font-bold text-gray-200 flex items-center gap-2">
                 <Monitor className="w-4 h-4 text-primary-400" />
-                Resolution
+                {t("sep.resolution")}
               </span>
               <span className="text-[10px] text-gray-500">
                 Output video scale

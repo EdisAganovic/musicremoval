@@ -13,6 +13,7 @@ import {
 import { formatTime } from "../utils/audioMath";
 import { VuMeter } from "./VuMeter";
 import { LoudnessMenu } from "./LoudnessMenu";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 export function DAWTransport({
   isPlaying,
@@ -36,6 +37,7 @@ export function DAWTransport({
   onMeasureLoudness,
   onNormalizeTrack
 }) {
+  const { t } = useLanguage();
   return (
     <div className="studio-transport px-5 py-2 flex flex-wrap items-center justify-between gap-4 select-none">
       {/* Left: Transport Controls & Time Display */}
@@ -54,23 +56,23 @@ export function DAWTransport({
               ? "bg-amber-600 hover:bg-amber-500 shadow-amber-600/30"
               : "bg-blue-600 hover:bg-blue-500 shadow-blue-600/30"
           }`}
-          title="Play / Pause (Spacebar)"
-          aria-label={isPlaying ? "Pause" : "Play"}
+          title={t("st.transport.playPauseTitle")}
+          aria-label={isPlaying ? t("st.transport.pause") : t("st.transport.play")}
           disabled={!activeTracks.length}
         >
           {isPlaying ? <Pause className="w-4 h-4 fill-white" /> : <Play className="w-4 h-4 fill-white translate-x-0.5" />}
-          <span>{isPlaying ? "Pause" : "Play"}</span>
+          <span>{isPlaying ? t("st.transport.pause") : t("st.transport.play")}</span>
         </button>
 
         {/* Stop */}
         <button
           onClick={stopPlayback}
           className="p-2 bg-[#172038] hover:bg-gray-800 text-gray-300 hover:text-white rounded-xl transition border border-gray-700/60"
-          title="Stop & Reset to Start (0:00)"
-          aria-label="Stop"
+          title={t("st.transport.stopTitle")}
+          aria-label={t("st.transport.stop")}
         >
           <Square className="w-4 h-4" />
-          <span>Stop</span>
+          <span>{t("st.transport.stop")}</span>
         </button>
 
         {/* Loop Toggle */}
@@ -81,7 +83,7 @@ export function DAWTransport({
               ? "bg-blue-600/20 text-blue-400 border-blue-500/50 shadow-sm"
               : "bg-[#172038] text-gray-400 hover:text-white border-gray-700/60"
           }`}
-          title="Toggle Timeline Loop Playback"
+          title={t("st.transport.loopTitle")}
           aria-pressed={isLooping}
         >
           <RotateCcw className="w-4 h-4" />
@@ -110,11 +112,11 @@ export function DAWTransport({
                 ? "bg-blue-600 text-white shadow-sm"
                 : "text-gray-400 hover:text-white"
             }`}
-            title="Range Selection Tool (V)"
+            title={t("st.transport.selectToolTitle")}
             aria-pressed={activeTool === "select"}
           >
             <MousePointer className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Select</span>
+            <span className="hidden sm:inline">{t("st.transport.select")}</span>
           </button>
           <button
             onClick={() => setActiveTool("silence")}
@@ -123,11 +125,11 @@ export function DAWTransport({
                 ? "bg-amber-600 text-white shadow-sm"
                 : "text-gray-400 hover:text-white"
             }`}
-            title="Silence Region Tool (Z)"
+            title={t("st.transport.silenceToolTitle")}
             aria-pressed={activeTool === "silence"}
           >
             <VolumeX className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Silence</span>
+            <span className="hidden sm:inline">{t("st.transport.silence")}</span>
           </button>
         </div>
 
@@ -137,10 +139,10 @@ export function DAWTransport({
           onClick={onAddMarker}
           disabled={!activeTracks.length}
           className="studio-transport-control flex items-center gap-1.5 rounded-xl border border-gray-700/60 bg-[#172038] px-2.5 py-1.5 text-xs font-semibold text-gray-300 hover:text-white disabled:opacity-40"
-          title="Drop a marker at the playhead (M). Markers appear on the ruler: click to jump, double-click to rename, right-click to delete. [ and ] jump between them."
+          title={t("st.transport.markerTitle")}
         >
           <Flag className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Marker</span>
+          <span className="hidden sm:inline">{t("st.transport.marker")}</span>
         </button>
 
         {/* Snap Grid */}
@@ -150,12 +152,12 @@ export function DAWTransport({
             value={snapGrid}
             onChange={(e) => setSnapGrid(Number(e.target.value))}
             className="bg-transparent text-gray-200 text-xs font-semibold focus:outline-none cursor-pointer"
-            title="Snap Playhead & Cuts to Time Grid"
+            title={t("st.transport.snapTitle")}
           >
-            <option value={0} className="bg-[#0f172a]">Snap: Off</option>
-            <option value={0.1} className="bg-[#0f172a]">Snap: 0.1s</option>
-            <option value={0.5} className="bg-[#0f172a]">Snap: 0.5s</option>
-            <option value={1.0} className="bg-[#0f172a]">Snap: 1.0s</option>
+            <option value={0} className="bg-[#0f172a]">{t("st.transport.snapOff")}</option>
+            <option value={0.1} className="bg-[#0f172a]">{t("st.transport.snap01")}</option>
+            <option value={0.5} className="bg-[#0f172a]">{t("st.transport.snap05")}</option>
+            <option value={1.0} className="bg-[#0f172a]">{t("st.transport.snap10")}</option>
           </select>
         </div>
       </div>
@@ -167,17 +169,17 @@ export function DAWTransport({
         {/* Master Volume */}
         <div className="studio-transport-control flex items-center gap-2 bg-[#172038] px-2.5 py-1 rounded-xl border border-gray-700/60">
           <Volume2 className="w-3.5 h-3.5 text-gray-400" />
-          <span className="text-[10px] text-gray-400">Master</span>
+          <span className="text-[10px] text-gray-400">{t("st.transport.master")}</span>
           <input
             type="range"
-            aria-label="Master volume"
+            aria-label={t("st.transport.masterVolAria")}
             min="0"
             max="1.5"
             step="0.05"
             value={masterVolume}
             onChange={(e) => setMasterVolume(Number(e.target.value))}
             className="w-16 accent-blue-500 cursor-pointer h-1.5"
-            title={`Master Volume: ${Math.round(masterVolume * 100)}%`}
+            title={t("st.transport.masterVolTitle", { pct: Math.round(masterVolume * 100) })}
           />
           <span className="text-[10px] font-mono text-gray-300 w-7 text-right">
             {Math.round(masterVolume * 100)}%

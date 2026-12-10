@@ -41,6 +41,7 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from 'react-hot-toast';
+import { useLanguage } from '../i18n/LanguageContext';
 
 const SHARIA_PRESET_PROMPT = `Analyze the spoken audio carefully against Islamic rulings (Sharia guidelines on speech) and ethical standards.
 Identify and locate every spoken phrase, dialogue, or statement that falls into the following violation categories:
@@ -56,6 +57,7 @@ const PROFANITY_PRESET_PROMPT = `Analyze the spoken audio to detect all swear wo
 const DEFAULT_SHARIA_KEYWORDS = "Jesus, Christ, Lord, swear, bet, casino, wine, alcohol, beer";
 
 const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFileCleared, onSendToStudio }) => {
+  const { t } = useLanguage();
   const [agyVersion, setAgyVersion] = useState(null);
   const [agyModels, setAgyModels] = useState([]);
   const [agyModel, setAgyModel] = useState(() => localStorage.getItem('agyModel') || '');
@@ -150,9 +152,9 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
 
     if (data.status === "completed") {
       setAnalysisResult(data.result || data);
-      toast.success("Analysis complete!");
+      toast.success(t('az.toastComplete'));
     } else if (data.status === "failed" || data.status === "error") {
-      setError(data.error || "Analysis failed. Check logs.");
+      setError(data.error || t('az.errAnalysisFailed'));
       setStatus("error");
     }
   }, [wsConnected, wsTasks, taskId, status]);
@@ -172,9 +174,9 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
           if (data.status === "completed") {
             setAnalysisResult(data.result || data);
             clearInterval(interval);
-            toast.success("Analysis complete!");
+            toast.success(t('az.toastComplete'));
           } else if (data.status === "failed" || data.status === "error") {
-            setError(data.error || "Analysis failed. Check logs.");
+            setError(data.error || t('az.errAnalysisFailed'));
             setStatus("error");
             clearInterval(interval);
           }
@@ -224,7 +226,7 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
 
   const handleStartAnalysis = async () => {
     if (!file && !libraryFilePath) {
-      toast.error("Please select an audio or video file first");
+      toast.error(t('az.toastSelectFile'));
       return;
     }
 
@@ -232,7 +234,7 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
     setCensoredFile(null);
     setStatus("uploading");
     setProgress(5);
-    setCurrentStep("Preparing file for Antigravity AI...");
+    setCurrentStep(t('az.stepPreparing'));
 
     try {
       let response;
@@ -262,7 +264,7 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
       setTaskId(response.data.task_id);
       setStatus("processing");
     } catch (err) {
-      setError(err.response?.data?.detail || err.message || "Failed to start analysis");
+      setError(err.response?.data?.detail || err.message || t('az.errStartFailed'));
       setStatus("error");
     }
   };
@@ -270,7 +272,7 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
   const handleCopySRT = () => {
     if (!analysisResult?.srt_content) return;
     navigator.clipboard.writeText(analysisResult.srt_content);
-    toast.success("SRT subtitle copied to clipboard!");
+    toast.success(t('az.toastSrtCopied'));
   };
 
   const handleDownloadSRT = () => {
@@ -286,9 +288,9 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
         task_id: taskId
       });
       setCensoredFile(response.data.censored_file);
-      toast.success(`Censored media generated! (${response.data.muted_count} regions muted)`);
+      toast.success(t('az.toastCensoredGenerated', { count: response.data.muted_count }));
     } catch (err) {
-      toast.error(err.response?.data?.detail || "Failed to auto-censor media");
+      toast.error(err.response?.data?.detail || t('az.errCensorFailed'));
     } finally {
       setIsCensoring(false);
     }
@@ -305,7 +307,7 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
       type: isVideo ? 'video' : 'vocal',
       badge: 'CENSORED'
     });
-    toast.success(`Playing censored clean media: ${fileName}`);
+    toast.success(t('az.toastPlayingCensored', { name: fileName }));
   };
 
   const handlePlayCue = (cue) => {
@@ -317,9 +319,9 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
       title: `${cue.category || cue.description} (${cue.start_srt})`,
       path: targetPath,
       type: 'cue',
-      badge: analysisMode === 'sharia_compliance' ? 'SHARIA FLAG' : 'AUDIO CUE'
+      badge: analysisMode === 'sharia_compliance' ? t('az.badgeShariaFlag') : t('az.badgeAudioCue')
     });
-    toast.success(`Playing from ${cue.start_srt}`);
+    toast.success(t('az.toastPlayingFrom', { time: cue.start_srt }));
   };
 
   const formatSecs = (sec) => {
@@ -389,9 +391,9 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
               <Scale className="w-6 h-6 text-white" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-xl font-bold text-white tracking-wide">Audio &amp; Speech Analyzer</h2>
+              <h2 className="text-xl font-bold text-white tracking-wide">{t('az.title')}</h2>
               <p className="text-xs text-gray-400 mt-1 max-w-xl">
-                Finds flagged speech or background music in a file, then exports SRT cues and an auto-censored copy.
+                {t('az.subtitle')}
               </p>
             </div>
           </div>
@@ -399,24 +401,24 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
           {/* Engine: which AI runs the analysis */}
           <div className="shrink-0 rounded-xl border border-white/10 bg-dark-950/70 p-3 w-full lg:w-72">
             <div className="flex items-center justify-between gap-2 mb-2">
-              <span className="text-[10px] font-black uppercase tracking-widest text-gray-500">AI engine</span>
+              <span className="text-[10px] font-black uppercase tracking-widest text-gray-500">{t('az.aiEngine')}</span>
               <span
                 className="flex items-center gap-1.5 text-[11px] font-semibold text-gray-300"
-                title="Antigravity CLI (agy) installed on this PC"
+                title={t('az.agyCliTitle')}
               >
                 <span className={`h-1.5 w-1.5 rounded-full ${agyVersion ? "bg-emerald-400" : "bg-gray-500"}`} aria-hidden="true" />
                 Antigravity CLI{agyVersion ? ` v${agyVersion}` : ""}
               </span>
             </div>
             <label className="block">
-              <span className="sr-only">AI model</span>
+              <span className="sr-only">{t('az.aiModelSr')}</span>
               <select
                 value={agyModel}
                 onChange={(e) => { setAgyModel(e.target.value); localStorage.setItem('agyModel', e.target.value); }}
                 className="w-full rounded-lg border border-white/10 bg-dark-900 px-2.5 py-2 text-xs font-medium text-white outline-none focus:border-emerald-500/60"
-                title="Model used by the Antigravity CLI for this analysis"
+                title={t('az.modelTitle')}
               >
-                <option value="">Default model (CLI setting)</option>
+                <option value="">{t('az.defaultModel')}</option>
                 {agyModels.map((m) => (
                   <option key={m.id} value={m.id}>{m.label}</option>
                 ))}
@@ -427,12 +429,12 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
       </div>
 
       {/* Analysis Mode Selector */}
-      <p className="-mb-3 px-1 text-[11px] font-black uppercase tracking-widest text-gray-500">1 &middot; What should it detect?</p>
+      <p className="-mb-3 px-1 text-[11px] font-black uppercase tracking-widest text-gray-500">{t('az.step1')}</p>
       <div className="flex flex-wrap items-center justify-center gap-3 bg-dark-900/60 p-2.5 rounded-2xl border border-white/5 shadow-inner">
         {[
-          { id: "sharia_compliance", label: "⚖️ Sharia Speech Compliance", desc: "Audits for cursing, blasphemy, slander, vice & forbidden speech" },
-          { id: "music", label: "🎵 Music & BGM Detection", desc: "Pinpoints background music intervals and themes" },
-          { id: "custom_speech", label: "✍️ Custom Speech Audit", desc: "Custom user guidelines or general profanity filtering" }
+          { id: "sharia_compliance", label: t('az.modeSharia') },
+          { id: "music", label: t('az.modeMusic') },
+          { id: "custom_speech", label: t('az.modeCustom') }
         ].map((m) => (
           <button
             key={m.id}
@@ -454,10 +456,10 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
         <div className="flex items-center justify-between">
           <label className="text-xs font-bold text-emerald-300 uppercase tracking-wider flex items-center gap-1.5">
             <Tag className="w-3.5 h-3.5" />
-            <span>Target Keywords Watchlist (Separated by commas)</span>
+            <span>{t('az.keywordsLabel')}</span>
           </label>
           <span className="text-[10px] text-gray-400">
-            {parsedKeywordList.length} keywords active
+            {t('az.keywordsActive', { count: parsedKeywordList.length })}
           </span>
         </div>
 
@@ -465,7 +467,7 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
           type="text"
           value={keywords}
           onChange={(e) => setKeywords(e.target.value)}
-          placeholder="e.g. Jesus, Christ, swear, bet, casino, wine, beer..."
+          placeholder={t('az.keywordsPlaceholder')}
           className="w-full bg-dark-950 text-white text-xs font-mono px-3.5 py-2.5 rounded-xl border border-white/10 focus:border-emerald-500/50 outline-none transition-colors"
         />
 
@@ -490,7 +492,7 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
           <div className="flex items-center space-x-2">
             <Edit3 className="w-4 h-4 text-emerald-400" />
             <span className="text-xs font-bold text-white uppercase tracking-wider">
-              {analysisMode === "sharia_compliance" ? "Sharia Ruling Criteria & Speech Guidelines" : "Custom Speech Prompt & Rules"}
+              {analysisMode === "sharia_compliance" ? t('az.shariaCriteria') : t('az.customPromptTitle')}
             </span>
           </div>
           <button
@@ -498,7 +500,7 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
             onClick={() => setShowPromptEditor(!showPromptEditor)}
             className="text-xs text-emerald-400 hover:text-emerald-300 font-semibold underline"
           >
-            {showPromptEditor ? "Hide Rule Editor" : "Customize Prompt & Criteria"}
+            {showPromptEditor ? t('az.hideRuleEditor') : t('az.customizePrompt')}
           </button>
         </div>
 
@@ -512,25 +514,25 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
               rows={6}
               value={customPrompt}
               onChange={(e) => setCustomPrompt(e.target.value)}
-              placeholder="Enter your custom speech analysis criteria, prohibited words, Islamic rulings, or guidelines..."
+              placeholder={t('az.promptPlaceholder')}
               className="w-full bg-dark-950 text-gray-200 text-xs font-mono p-3 rounded-xl border border-white/10 focus:border-emerald-500/50 outline-none transition-colors"
             />
             <div className="flex items-center justify-between text-[11px] text-gray-400">
-              <span>💡 You can add specific terms, slang, or specialized rulings to inspect.</span>
+              <span>{t('az.promptHint')}</span>
               <button
                 type="button"
                 onClick={() => setCustomPrompt(analysisMode === "sharia_compliance" ? SHARIA_PRESET_PROMPT : PROFANITY_PRESET_PROMPT)}
                 className="flex items-center gap-1 text-gray-400 hover:text-white transition-colors"
               >
                 <RotateCcw className="w-3 h-3" />
-                <span>Reset to Preset</span>
+                <span>{t('az.resetPreset')}</span>
               </button>
             </div>
           </motion.div>
         )}
       </div>
 
-      <p className="-mb-3 px-1 text-[11px] font-black uppercase tracking-widest text-gray-500">2 &middot; Choose a file</p>
+      <p className="-mb-3 px-1 text-[11px] font-black uppercase tracking-widest text-gray-500">{t('az.step2')}</p>
 
       {/* Upload & Dropzone Area */}
       <div
@@ -558,21 +560,21 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
           </div>
           <div>
             <p className="text-base font-bold text-white">
-              {file ? file.name : libraryFilePath ? libraryFilePath.split(/[\\/]/).pop() : "Drop audio/video file here, or click to browse"}
+              {file ? file.name : libraryFilePath ? libraryFilePath.split(/[\\/]/).pop() : t('az.dropPrompt')}
             </p>
             <p className="text-xs text-gray-400 mt-1">
-              Supports MP3, WAV, MP4, MKV, FLAC, AAC, M4A & all media files
+              {t('az.dropSupports')}
             </p>
           </div>
         </div>
       </div>
 
-      <p className="-mb-3 px-1 text-[11px] font-black uppercase tracking-widest text-gray-500">3 &middot; Run</p>
+      <p className="-mb-3 px-1 text-[11px] font-black uppercase tracking-widest text-gray-500">{t('az.step3')}</p>
       {/* Action Button & Configuration */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-dark-900/60 p-4 rounded-xl border border-white/5">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-gray-300">
         <div className="flex items-center space-x-3">
-          <span className="font-semibold text-gray-400" title="Long files are cut into chunks of this length and analysed in parallel">Chunk length:</span>
+          <span className="font-semibold text-gray-400" title={t('az.chunkLengthTitle')}>{t('az.chunkLength')}</span>
           <div className="flex items-center gap-1.5 bg-dark-950 p-1 rounded-lg border border-white/5">
             {[900, 1800].map((s) => (
               <button
@@ -583,7 +585,7 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
                   chunkDuration === s ? 'bg-emerald-600 text-white' : 'text-gray-400 hover:text-white'
                 }`}
               >
-                {s === 1800 ? "30 min (Optimal)" : "15 min (Micro)"}
+                {s === 1800 ? t('az.chunk30m') : t('az.chunk15m')}
               </button>
             ))}
           </div>
@@ -598,12 +600,12 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
           {status === "processing" || status === "uploading" ? (
             <>
               <Loader2 className="w-4 h-4 animate-spin" />
-              <span>Analyzing Speech & Audio...</span>
+              <span>{t('az.analyzingBtn')}</span>
             </>
           ) : (
             <>
               <ShieldCheck className="w-4 h-4" />
-              <span>{analysisMode === "sharia_compliance" ? "Run Sharia Compliance Audit" : "Analyze Audio & Generate SRT"}</span>
+              <span>{analysisMode === "sharia_compliance" ? t('az.runShariaAudit') : t('az.analyzeGenerateSrt')}</span>
             </>
           )}
         </button>
@@ -619,7 +621,7 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
           <div className="flex items-center justify-between">
             <span className="text-sm font-bold text-white flex items-center gap-2">
               <Radio className="w-4 h-4 text-emerald-400 animate-pulse" />
-              {currentStep || "Processing..."}
+              {currentStep || t('az.processing')}
             </span>
             <span className="text-sm font-mono font-bold text-emerald-400">{progress}%</span>
           </div>
@@ -654,26 +656,26 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div className="bg-dark-900/80 p-4 rounded-xl border border-white/5 flex flex-col">
               <span className="text-[11px] font-bold text-gray-400 uppercase">
-                {analysisMode === "sharia_compliance" ? "Flagged Violations" : "Total Cues"}
+                {analysisMode === "sharia_compliance" ? t('az.statViolations') : t('az.statTotalCues')}
               </span>
               <span className="text-2xl font-bold text-white mt-1">
                 {analysisResult.summary?.segment_count || analysisResult.events?.length || 0}
               </span>
             </div>
             <div className="bg-dark-900/80 p-4 rounded-xl border border-white/5 flex flex-col">
-              <span className="text-[11px] font-bold text-gray-400 uppercase">Flagged Duration</span>
+              <span className="text-[11px] font-bold text-gray-400 uppercase">{t('az.statFlaggedDuration')}</span>
               <span className="text-2xl font-bold text-emerald-400 mt-1">
                 {formatSecs(analysisResult.summary?.total_flagged_seconds || analysisResult.summary?.total_music_seconds)}
               </span>
             </div>
             <div className="bg-dark-900/80 p-4 rounded-xl border border-white/5 flex flex-col">
-              <span className="text-[11px] font-bold text-gray-400 uppercase">Violation Percentage</span>
+              <span className="text-[11px] font-bold text-gray-400 uppercase">{t('az.statViolationPct')}</span>
               <span className="text-2xl font-bold text-amber-400 mt-1">
                 {analysisResult.summary?.flagged_percentage || analysisResult.summary?.music_percentage || 0}%
               </span>
             </div>
             <div className="bg-dark-900/80 p-4 rounded-xl border border-white/5 flex flex-col">
-              <span className="text-[11px] font-bold text-gray-400 uppercase">File Duration</span>
+              <span className="text-[11px] font-bold text-gray-400 uppercase">{t('az.statFileDuration')}</span>
               <span className="text-2xl font-bold text-gray-200 mt-1">
                 {formatSecs(analysisResult.summary?.total_duration_seconds)}
               </span>
@@ -687,9 +689,9 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
                 <VolumeX className="w-5 h-5" />
               </div>
               <div>
-                <h4 className="text-sm font-bold text-white">Auto-Censor / Mute Flagged Speech</h4>
+                <h4 className="text-sm font-bold text-white">{t('az.autoCensorTitle')}</h4>
                 <p className="text-xs text-gray-400">
-                  Export a clean audio/video copy with all {analysisResult.events?.length || 0} flagged regions muted with smooth micro-fades.
+                  {t('az.autoCensorDesc', { count: analysisResult.events?.length || 0 })}
                 </p>
               </div>
             </div>
@@ -703,12 +705,12 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
                 {isCensoring ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Muting Audio...</span>
+                    <span>{t('az.mutingAudio')}</span>
                   </>
                 ) : (
                   <>
                     <Zap className="w-3.5 h-3.5" />
-                    <span>⚡ Generate Censored Copy</span>
+                    <span>{t('az.generateCensored')}</span>
                   </>
                 )}
               </button>
@@ -719,7 +721,7 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
                   className="px-3.5 py-2 bg-dark-800 hover:bg-dark-700 text-emerald-300 rounded-lg text-xs font-bold transition-all border border-emerald-500/30 flex items-center space-x-1"
                 >
                   <PlayCircle className="w-3.5 h-3.5" />
-                  <span>Play Clean</span>
+                  <span>{t('az.playClean')}</span>
                 </button>
               )}
 
@@ -728,7 +730,7 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
                   onClick={() => onSendToStudio(censoredFile || libraryFilePath || analysisResult?.source_file)}
                   className="px-3.5 py-2 bg-primary-400/15 hover:bg-primary-400/25 text-primary-400 rounded-lg text-xs font-bold transition-all border border-primary-400/30 flex items-center space-x-1"
                 >
-                  <span>Send to Studio</span>
+                  <span>{t('az.sendToStudio')}</span>
                 </button>
               )}
             </div>
@@ -745,7 +747,7 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
                     : "text-gray-400 hover:text-white bg-dark-900"
                 }`}
               >
-                {analysisMode === "sharia_compliance" ? "Sharia Audit Report" : "Interactive Cue Sheet"} ({filteredEvents.length})
+                {analysisMode === "sharia_compliance" ? t('az.shariaReportTab') : t('az.cueSheetTab')} ({filteredEvents.length})
               </button>
               <button
                 onClick={() => setActiveView("srt")}
@@ -755,7 +757,7 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
                     : "text-gray-400 hover:text-white bg-dark-900"
                 }`}
               >
-                Raw SRT Subtitles
+                {t('az.rawSrtTab')}
               </button>
             </div>
 
@@ -765,14 +767,14 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
                 className="px-3 py-1.5 bg-dark-800 hover:bg-dark-700 text-gray-200 rounded-lg text-xs font-bold transition-all flex items-center space-x-1.5 border border-white/10"
               >
                 <Copy className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Copy SRT</span>
+                <span>{t('az.copySrt')}</span>
               </button>
               <button
                 onClick={handleDownloadSRT}
                 className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition-all flex items-center space-x-1.5 shadow-md shadow-emerald-500/20"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Download .srt</span>
+                <span>{t('az.downloadSrt')}</span>
               </button>
             </div>
           </div>
@@ -782,14 +784,14 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[11px] font-semibold text-gray-400 flex items-center gap-1">
                 <Filter className="w-3 h-3 text-emerald-400" />
-                <span>Filter:</span>
+                <span>{t('az.filterLabel')}</span>
               </span>
               {[
-                { id: "all", label: `All (${analysisResult.events?.length || 0})` },
-                { id: "critical", label: `🔴 Critical (${analysisResult.events?.filter(e => (e.severity || '').toLowerCase() === 'critical').length || 0})` },
-                { id: "high", label: `🟠 High (${analysisResult.events?.filter(e => (e.severity || '').toLowerCase() === 'high').length || 0})` },
-                { id: "medium", label: `🟡 Medium (${analysisResult.events?.filter(e => (e.severity || '').toLowerCase() === 'medium').length || 0})` },
-                { id: "keywords", label: `🎯 Keywords (${analysisResult.events?.filter(e => (e.category || '').toLowerCase().includes('keyword') || parsedKeywordList.some(k => (e.quote || '').toLowerCase().includes(k.toLowerCase()))).length || 0})` }
+                { id: "all", label: t('az.filterAll', { count: analysisResult.events?.length || 0 }) },
+                { id: "critical", label: t('az.filterCritical', { count: analysisResult.events?.filter(e => (e.severity || '').toLowerCase() === 'critical').length || 0 }) },
+                { id: "high", label: t('az.filterHigh', { count: analysisResult.events?.filter(e => (e.severity || '').toLowerCase() === 'high').length || 0 }) },
+                { id: "medium", label: t('az.filterMedium', { count: analysisResult.events?.filter(e => (e.severity || '').toLowerCase() === 'medium').length || 0 }) },
+                { id: "keywords", label: t('az.filterKeywords', { count: analysisResult.events?.filter(e => (e.category || '').toLowerCase().includes('keyword') || parsedKeywordList.some(k => (e.quote || '').toLowerCase().includes(k.toLowerCase()))).length || 0 }) }
               ].map(f => (
                 <button
                   key={f.id}
@@ -813,10 +815,10 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
                 <div className="text-center py-12 text-gray-500 bg-dark-900/40 rounded-xl border border-white/5">
                   <CheckCircle className="w-9 h-9 mx-auto mb-2 text-emerald-400" />
                   <p className="text-sm font-semibold text-gray-200">
-                    {analysisMode === "sharia_compliance" ? "No flagged events matching filter" : "No flagged events"}
+                    {analysisMode === "sharia_compliance" ? t('az.noEventsFilter') : t('az.noEvents')}
                   </p>
                   <p className="text-xs text-gray-500 mt-1">
-                    No speech violations or non-compliant content were found for this selection.
+                    {t('az.noEventsDesc')}
                   </p>
                 </div>
               ) : (
@@ -854,7 +856,7 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
                           className="px-3 py-1 bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white rounded-lg text-xs font-bold transition-all flex items-center space-x-1.5 border border-emerald-500/30"
                         >
                           <PlayCircle className="w-4 h-4" />
-                          <span>Play</span>
+                          <span>{t('az.play')}</span>
                         </button>
                       </div>
                     </div>
@@ -870,7 +872,7 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
 
                     {cue.description && cue.description !== cue.category && (
                       <p className="text-xs text-gray-400 pl-1">
-                        <strong className="text-gray-300">Ruling Note:</strong> {cue.description}
+                        <strong className="text-gray-300">{t('az.rulingNote')}</strong> {cue.description}
                       </p>
                     )}
                   </motion.div>
@@ -882,7 +884,7 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
           {/* Raw SRT View */}
           {activeView === "srt" && (
             <div className="bg-dark-950 p-4 rounded-xl border border-white/10 font-mono text-xs text-gray-300 overflow-x-auto max-h-96">
-              <pre className="whitespace-pre-wrap">{analysisResult.srt_content || "No SRT generated."}</pre>
+              <pre className="whitespace-pre-wrap">{analysisResult.srt_content || t('az.noSrt')}</pre>
             </div>
           )}
         </motion.div>

@@ -1,6 +1,7 @@
 import React from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { CheckCircle } from "lucide-react";
+import { useLanguage } from "../../i18n/LanguageContext";
 
 export const SeparationProgressBar = ({
   status,
@@ -8,6 +9,7 @@ export const SeparationProgressBar = ({
   progress,
   handleCancelQueue
 }) => {
+  const { t } = useLanguage();
   return (
     <AnimatePresence>
       {(status === "uploading" ||
@@ -23,17 +25,17 @@ export const SeparationProgressBar = ({
           <div className="flex justify-between items-end">
             <div className="flex flex-col">
               <span className="text-xs uppercase tracking-wider text-gray-500 font-bold mb-1">
-                Status
+                {t("sep.v1.status")}
               </span>
               <span className="text-gray-200 font-medium flex items-center space-x-2">
                 {status === "completed" ? (
                   <span className="text-emerald-400 flex items-center">
-                    <CheckCircle className="w-4 h-4 mr-1" /> Finished
+                    <CheckCircle className="w-4 h-4 mr-1" /> {t("sep.v1.finished")}
                   </span>
                 ) : (
                   <div className="flex flex-col gap-1.5">
                     <span className="animate-pulse text-primary-400 font-semibold text-sm">
-                      {currentStep || "Initializing..."}
+                      {currentStep || t("sep.v1.initializing")}
                     </span>
                     {(status === "pending" || status === "processing" || status === "uploading") && (
                       <button
@@ -41,7 +43,7 @@ export const SeparationProgressBar = ({
                         onClick={handleCancelQueue}
                         className="px-2 py-0.5 text-[11px] font-bold text-red-400 hover:text-white bg-red-500/10 hover:bg-red-500/30 border border-red-500/20 rounded-md transition-colors self-start"
                       >
-                        Cancel / Clear
+                        {t("sep.v1.cancelClear")}
                       </button>
                     )}
                   </div>

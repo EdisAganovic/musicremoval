@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import axios from 'axios';
 import { BACKEND_URL } from '../config';
 import { Layers, Cpu, CheckCircle2, AlertTriangle, Clock, Sliders, Film, Loader2 } from 'lucide-react';
+import { useLanguage } from '../i18n/LanguageContext';
 
 const duration = (seconds) => {
   const total = Math.floor(seconds || 0);
@@ -9,6 +10,7 @@ const duration = (seconds) => {
 };
 
 export default function GpuWorkloadStats() {
+  const { t } = useLanguage();
   const [jobs, setJobs] = useState([]);
 
   useEffect(() => {
@@ -48,7 +50,7 @@ export default function GpuWorkloadStats() {
   if (!visible.length) return null;
 
   return (
-    <section aria-label="GPU chunk and processing statistics" className="w-full space-y-3">
+    <section aria-label={t('gpuStats.ariaLabel')} className="w-full space-y-3">
       {visible.map((job) => {
         const totalChunks = job.parts.length;
         const finishedChunks = job.parts.filter((p) => p.status === 'finished').length;
@@ -65,11 +67,11 @@ export default function GpuWorkloadStats() {
                   <Cpu className="h-3.5 w-3.5" />
                 </span>
                 <span className="font-bold text-white tracking-wide">
-                  GPU Progress · {job.model}
+                  {t('gpuStats.progressTitle', { model: job.model })}
                 </span>
                 <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 border border-emerald-500/20">
                   <Layers className="h-3 w-3" />
-                  {finishedChunks}/{totalChunks} Chunks Done
+                  {t('gpuStats.chunksDone', { done: finishedChunks, total: totalChunks })}
                 </span>
               </div>
               <span
@@ -109,7 +111,7 @@ export default function GpuWorkloadStats() {
                           {part.device}
                         </span>
                         <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-gray-300">
-                          Chunk {chunkNum}/{chunkTotal}
+                          {t('gpuStats.chunkLabel', { num: chunkNum, total: chunkTotal })}
                         </span>
                       </div>
 
@@ -133,12 +135,12 @@ export default function GpuWorkloadStats() {
                           {isFinished
                             ? '100%'
                             : isFailed
-                            ? 'Failed'
+                            ? t('gpuStats.failed')
                             : part.status === 'queued'
-                            ? 'Waiting'
+                            ? t('gpuStats.waiting')
                             : part.progress !== null
                             ? `${Math.floor(part.progress)}%`
-                            : 'Running'}
+                            : t('gpuStats.running')}
                         </span>
                       </div>
                     </div>
@@ -163,10 +165,10 @@ export default function GpuWorkloadStats() {
                     <div className="flex justify-between items-center text-[11px] text-gray-400 font-mono">
                       <span className="flex items-center gap-1">
                         <Clock className="h-3 w-3 text-gray-500" />
-                        Audio: {duration(part.assigned_seconds)}
+                        {t('gpuStats.audio', { time: duration(part.assigned_seconds) })}
                       </span>
                       <span>
-                        {isFinished ? 'Finished in' : 'Elapsed'}:{' '}
+                        {isFinished ? t('gpuStats.finishedIn') : t('gpuStats.elapsed')}:{' '}
                         <strong className="text-gray-300">
                           {duration(part.elapsed_seconds)}
                         </strong>
@@ -175,7 +177,7 @@ export default function GpuWorkloadStats() {
 
                     {part.retries > 0 && (
                       <p className="flex items-center gap-1 text-[11px] text-amber-300">
-                        <AlertTriangle className="h-3 w-3" /> Retried {part.retries} time
+                        <AlertTriangle className="h-3 w-3" /> {t('gpuStats.retried', { count: part.retries })}
                       </p>
                     )}
                   </div>
@@ -188,7 +190,7 @@ export default function GpuWorkloadStats() {
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold text-gray-300 flex items-center gap-1.5">
                   <Sliders className="h-3.5 w-3.5 text-primary-400" />
-                  Post-Processing & Export Pipeline
+                  {t('gpuStats.pipelineTitle')}
                 </span>
                 {job.pipeline_step ? (
                   <span className="inline-flex items-center gap-1.5 font-medium text-amber-300 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-md text-[11px] animate-pulse">
@@ -198,7 +200,7 @@ export default function GpuWorkloadStats() {
                 ) : finishedChunks === totalChunks ? (
                   <span className="inline-flex items-center gap-1 font-medium text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-md text-[11px]">
                     <CheckCircle2 className="h-3 w-3" />
-                    All Stages Complete
+                    {t('gpuStats.allStagesComplete')}
                   </span>
                 ) : null}
               </div>
@@ -208,8 +210,8 @@ export default function GpuWorkloadStats() {
                 {[
                   {
                     id: 'assembly',
-                    label: 'Chunk Assembly',
-                    desc: 'Cross-fade multi-GPU parts',
+                    label: t('gpuStats.stageAssembly'),
+                    desc: t('gpuStats.stageAssemblyDesc'),
                     icon: Layers,
                     match: (step) => step && (step.includes('Assembling') || step.includes('cross-fading')),
                     isPast: (step) =>
@@ -224,8 +226,8 @@ export default function GpuWorkloadStats() {
                   },
                   {
                     id: 'sync',
-                    label: 'Sample Sync',
-                    desc: 'Cross-correlation alignment',
+                    label: t('gpuStats.stageSync'),
+                    desc: t('gpuStats.stageSyncDesc'),
                     icon: CheckCircle2,
                     match: (step) => step && (step.includes('Sync') || step.includes('silence')),
                     isPast: (step) =>
@@ -238,8 +240,8 @@ export default function GpuWorkloadStats() {
                   },
                   {
                     id: 'loudnorm',
-                    label: 'Normalization',
-                    desc: 'EBU R128 loudnorm (-23 LUFS)',
+                    label: t('gpuStats.stageLoudnorm'),
+                    desc: t('gpuStats.stageLoudnormDesc'),
                     icon: Sliders,
                     match: (step) => step && (step.includes('normaliz') || step.includes('loudnorm')),
                     isPast: (step) =>
@@ -250,8 +252,8 @@ export default function GpuWorkloadStats() {
                   },
                   {
                     id: 'mux',
-                    label: 'Video/Audio Export',
-                    desc: 'Remux / NVENC join',
+                    label: t('gpuStats.stageMux'),
+                    desc: t('gpuStats.stageMuxDesc'),
                     icon: Film,
                     match: (step) =>
                       step &&
@@ -305,7 +307,7 @@ export default function GpuWorkloadStats() {
             </div>
 
             <p className="text-[11px] text-gray-500 mt-2.5 flex items-center gap-1">
-              <span>ℹ️</span> Multi-GPU parallel inference, automated cross-fade assembly, EBU R128 audio normalization, and seamless video muxing.
+              <span>ℹ️</span> {t('gpuStats.footerNote')}
             </p>
           </div>
         );

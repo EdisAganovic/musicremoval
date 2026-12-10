@@ -17,6 +17,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
+import { useLanguage } from '../i18n/LanguageContext';
 
 const formatTime = (seconds) => {
   if (isNaN(seconds) || seconds < 0) return "00:00";
@@ -26,6 +27,7 @@ const formatTime = (seconds) => {
 };
 
 const AudioPlayer = ({ docked = false }) => {
+  const { t } = useLanguage();
   const {
     currentTrack,
     isPlaying,
@@ -62,9 +64,9 @@ const AudioPlayer = ({ docked = false }) => {
     if (currentTrack.path) {
       try {
         await libraryAPI.openFile(currentTrack.path);
-        toast.success("Opening in desktop player...");
+        toast.success(t('player.openingDesktop'));
       } catch (err) {
-        toast.error("Could not open file externally.");
+        toast.error(t('player.openDesktopFailed'));
       }
     }
   };
@@ -107,7 +109,7 @@ const AudioPlayer = ({ docked = false }) => {
                 value={progressPercent || 0}
                 onChange={handleSeekChange}
                 className="absolute inset-0 w-full h-full opacity-0 z-20 cursor-pointer"
-                title="Seek"
+                title={t('player.seek')}
               />
               {/* Custom Track */}
               <div className="w-full h-1.5 bg-dark-700/80 rounded-full overflow-hidden relative">
@@ -172,7 +174,7 @@ const AudioPlayer = ({ docked = false }) => {
                       }}
                     />
                   ))}
-                  <span className="text-[11px] text-gray-400 font-mono ml-2">In-Browser Player</span>
+                  <span className="text-[11px] text-gray-400 font-mono ml-2">{t('player.inBrowser')}</span>
                 </div>
               </div>
             </div>
@@ -183,7 +185,7 @@ const AudioPlayer = ({ docked = false }) => {
               <button
                 onClick={() => skipSeconds(-5)}
                 className="p-2 text-gray-400 hover:text-white rounded-lg hover:bg-white/5 active:scale-95 transition-all"
-                title="Rewind 5s"
+                title={t('player.rewind5s')}
               >
                 <RotateCcw className="w-4 h-4" />
               </button>
@@ -193,7 +195,7 @@ const AudioPlayer = ({ docked = false }) => {
                 onClick={togglePlay}
                 disabled={isLoading}
                 className="w-11 h-11 rounded-full bg-primary-400 hover:bg-amber-300 text-dark-950 font-bold flex items-center justify-center shadow-lg shadow-primary-500/20 active:scale-95 transition-all"
-                title={isPlaying ? "Pause (Space)" : "Play (Space)"}
+                title={isPlaying ? t('player.pauseShortcut') : t('player.playShortcut')}
               >
                 {isLoading ? (
                   <Loader2 className="w-5 h-5 animate-spin text-dark-950" />
@@ -208,7 +210,7 @@ const AudioPlayer = ({ docked = false }) => {
               <button
                 onClick={() => skipSeconds(5)}
                 className="p-2 text-gray-400 hover:text-white rounded-lg hover:bg-white/5 active:scale-95 transition-all"
-                title="Forward 5s"
+                title={t('player.forward5s')}
               >
                 <RotateCw className="w-4 h-4" />
               </button>
@@ -221,7 +223,7 @@ const AudioPlayer = ({ docked = false }) => {
                     ? 'text-emerald-400 bg-emerald-500/20 border border-emerald-500/30'
                     : 'text-gray-400 hover:text-white hover:bg-white/5'
                 }`}
-                title={isLooping ? "Looping Enabled" : "Enable Loop"}
+                title={isLooping ? t('player.loopEnabled') : t('player.enableLoop')}
               >
                 <Repeat className="w-4 h-4" />
               </button>
@@ -234,7 +236,7 @@ const AudioPlayer = ({ docked = false }) => {
                 <button
                   onClick={() => setShowSpeedMenu(!showSpeedMenu)}
                   className="px-2 py-1 bg-dark-800 hover:bg-dark-700 text-gray-300 rounded text-xs font-mono font-bold border border-white/10 hover:text-white transition-all"
-                  title="Playback Speed"
+                  title={t('player.playbackSpeed')}
                 >
                   {playbackRate}x
                 </button>
@@ -263,7 +265,7 @@ const AudioPlayer = ({ docked = false }) => {
                 <button
                   onClick={toggleMute}
                   className="p-1 text-gray-400 hover:text-white transition-colors"
-                  title={isMuted ? "Unmute" : "Mute"}
+                  title={isMuted ? t('player.unmute') : t('player.mute')}
                 >
                   {isMuted || volume === 0 ? (
                     <VolumeX className="w-4 h-4 text-red-400" />
@@ -279,7 +281,7 @@ const AudioPlayer = ({ docked = false }) => {
                   value={isMuted ? 0 : (volume ?? 1)}
                   onChange={(e) => setVolume(parseFloat(e.target.value))}
                   className="w-16 h-1 bg-dark-600 rounded-lg appearance-none cursor-pointer accent-emerald-400"
-                  title={`Volume: ${Math.round((isMuted ? 0 : volume) * 100)}%`}
+                  title={t('player.volume', { pct: Math.round((isMuted ? 0 : volume) * 100) })}
                 />
               </div>
 
@@ -288,7 +290,7 @@ const AudioPlayer = ({ docked = false }) => {
                 <button
                   onClick={handleOpenExternal}
                   className="p-2 text-gray-400 hover:text-primary-400 rounded-lg hover:bg-white/5 active:scale-95 transition-all"
-                  title="Open in Desktop Media Player"
+                  title={t('player.openDesktop')}
                 >
                   <ExternalLink className="w-4 h-4" />
                 </button>
@@ -298,7 +300,7 @@ const AudioPlayer = ({ docked = false }) => {
               <button
                 onClick={closePlayer}
                 className="p-2 text-gray-400 hover:text-red-400 rounded-lg hover:bg-red-500/10 active:scale-95 transition-all"
-                title="Close Player"
+                title={t('player.close')}
               >
                 <X className="w-4 h-4" />
               </button>

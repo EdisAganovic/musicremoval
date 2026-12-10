@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Search, ArrowRight, Command } from 'lucide-react';
+import { useLanguage } from '../i18n/LanguageContext';
 
 export default function CommandPalette({ open, onClose, actions = [], loadMore }) {
+  const { t } = useLanguage();
   const [extra, setExtra] = useState([]);
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -88,7 +90,7 @@ export default function CommandPalette({ open, onClose, actions = [], loadMore }
                   setQuery(e.target.value);
                   setSelectedIndex(0);
                 }}
-                placeholder="Jump to a workspace, action, file or project..."
+                placeholder={t('palette.placeholder')}
                 className="w-full bg-transparent text-sm text-white placeholder-gray-500 focus:outline-none"
               />
               <kbd className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-dark-800 border border-white/10 text-[10px] font-mono text-gray-400">
@@ -99,7 +101,7 @@ export default function CommandPalette({ open, onClose, actions = [], loadMore }
             <div className="max-h-72 overflow-y-auto p-2 space-y-1">
               {filtered.length === 0 ? (
                 <div className="py-8 text-center text-xs text-gray-500">
-                  No matching commands.
+                  {t('palette.empty')}
                 </div>
               ) : (
                 filtered.map((item, idx) => {

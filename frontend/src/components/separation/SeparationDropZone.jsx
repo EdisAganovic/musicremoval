@@ -1,6 +1,7 @@
 import React from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { UploadCloud, PlayCircle, RefreshCw, CheckCircle } from "lucide-react";
+import { useLanguage } from "../../i18n/LanguageContext";
 
 export const SeparationDropZone = ({
   processingMode,
@@ -16,6 +17,7 @@ export const SeparationDropZone = ({
   handleFileChange,
   handleReset,
 }) => {
+  const { t } = useLanguage();
   if (processingMode !== "single") return null;
 
   return (
@@ -64,7 +66,7 @@ export const SeparationDropZone = ({
                 {libraryFilePath ? (
                   <p className="text-sm text-emerald-400 font-mono mt-1 flex items-center justify-center gap-2">
                     <CheckCircle className="w-3 h-3" />
-                    From Library - Ready for Separation
+                    {t("sep.v1.fromLibraryReady")}
                     {metadata?.duration && (
                       <span className="ml-2 px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/30">
                         ⏱️{" "}
@@ -100,7 +102,7 @@ export const SeparationDropZone = ({
                   className="flex items-center justify-center mx-auto space-x-2 px-4 py-2 mt-4 text-xs font-bold text-white bg-dark-700 hover:bg-dark-600 border border-white/10 hover:border-white/20 rounded-xl transition-all shadow-lg group"
                 >
                   <RefreshCw className="w-4 h-4 text-primary-400 group-hover:rotate-180 transition-transform duration-500" />
-                  <span className="tracking-wide">Select new file</span>
+                  <span className="tracking-wide">{t("sep.v1.selectNewFile")}</span>
                 </button>
               )}
             </motion.div>
@@ -115,10 +117,10 @@ export const SeparationDropZone = ({
                 <UploadCloud className="w-6 h-6 text-gray-400 group-hover:text-primary-400 transition-colors" />
               </div>
               <h3 className="text-base font-semibold text-gray-200 group-hover:text-white transition-colors">
-                Click or Drag File Here
+                {t("sep.v1.clickOrDrag")}
               </h3>
               <p className="text-gray-500 text-sm mt-2 max-w-xs mx-auto">
-                Supports MP3, WAV, FLAC, MP4, MKV...
+                {t("sep.v1.supportsFormats")}
               </p>
             </motion.div>
           )}
