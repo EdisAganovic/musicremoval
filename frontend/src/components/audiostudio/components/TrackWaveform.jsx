@@ -1,6 +1,7 @@
 import React, { memo, useRef, useEffect, useState } from "react";
 import { Scissors, Trash2, VolumeX } from "lucide-react";
 import { roundTo } from "../utils/audioMath";
+import { useLanguage } from "../../../i18n/LanguageContext";
 
 function TrackWaveformComponent({
   track,
@@ -23,8 +24,10 @@ function TrackWaveformComponent({
   handleCutResizeMouseDown,
   removeCut,
   applyDeleteCut,
+  children,
   applySilenceCut
 }) {
+  const { t } = useLanguage();
   const canvasRef = useRef(null);
   const playheadRef = useRef(null);
   const laneRef = useRef(null);
@@ -62,7 +65,7 @@ function TrackWaveformComponent({
   // Render Canvas Waveform
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas || children) return;
     const draw = () => {
     const ctx = canvas.getContext("2d");
     const dpr = window.devicePixelRatio || 1;
@@ -112,7 +115,7 @@ function TrackWaveformComponent({
     const observer = new ResizeObserver(draw);
     observer.observe(canvas);
     return () => observer.disconnect();
-  }, [peakData, track.color]);
+  }, [peakData, track.color, children]);
 
   return (
     <div
@@ -121,7 +124,8 @@ function TrackWaveformComponent({
       className="waveform-lane flex-1 relative bg-[#040814] h-28 overflow-visible select-none cursor-crosshair border-b border-gray-800/60"
     >
       {/* Waveform Canvas */}
-      <canvas ref={canvasRef} className="w-full h-full block pointer-events-none" />
+      <canvas ref={canvasRef} className={`w-full h-full block pointer-events-none ${children ? 'invisible' : ''}`} />
+      {children}
 
       {/* AI Bleed Highlight Regions */}
       {track.bleed_regions?.map((b, idx) => {
@@ -162,17 +166,17 @@ function TrackWaveformComponent({
                 setSelectedCut({ trackId: track.id, cutId: cut.id });
               }}
               onMouseDown={(e) => e.stopPropagation()}
-              className={`absolute top-0 bottom-0 bg-[repeating-linear-gradient(45deg,#3b0712,#3b0712_10px,#1f0409_10px,#1f0409_20px)] border-y border-dashed border-rose-500/50 shadow-2xl flex items-center justify-between z-20 group/cut select-none transition-all ${
+              className={`absolute top-0 bottom-0 bg-[repeating-linear-gradient(45deg,#3b0712,#3b0712_10px,#1f0409_10px,#1f0409_20px)] border-y border-dashed border-rose-500/50 shadow-2xl flex items-center justify-between z-20 group/cut select-none ${
                 isSelected ? 'ring-2 ring-amber-400 border-x-2 border-amber-400' : 'border-x-2 border-rose-600'
               }`}
               style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
             >
               <div
                 onMouseDown={(e) => handleCutResizeMouseDown(e, track.id, cut.id, 'start')}
-                className="absolute top-0 bottom-0 left-0 w-3 cursor-ew-resize hover:bg-rose-400/40 flex items-center justify-center z-30 group/handle"
-                title="Adjust start time of deleted region"
+                className="absolute top-0 bottom-0 left-0 -translate-x-full w-4 cursor-ew-resize hover:bg-emerald-400/20 flex items-center justify-center z-30 group/handle"
+                title={t("st.waveform.restoreStart")}
               >
-                <div className="w-0.5 h-7 bg-rose-300/80 rounded-full group-hover/handle:bg-white group-hover/handle:w-1 transition-all" />
+                <div className="w-2 h-9 bg-emerald-400/80 rounded-full border border-emerald-200 group-hover/handle:bg-white transition-colors" />
               </div>
 
               <div
@@ -190,19 +194,19 @@ function TrackWaveformComponent({
                       removeCut(track.id, cut.id);
                     }}
                     className="px-1.5 py-0.5 bg-rose-500/20 hover:bg-rose-500/40 text-rose-200 hover:text-white rounded text-[8px] font-bold border border-rose-500/40 transition-all hover:scale-105 active:scale-95 cursor-pointer ml-0.5"
-                    title="Restore this deleted audio segment"
+                    title={t("st.waveform.restoreTitle")}
                   >
-                    Restore
+                    {t("st.waveform.restore")}
                   </button>
                 </div>
               </div>
 
               <div
                 onMouseDown={(e) => handleCutResizeMouseDown(e, track.id, cut.id, 'end')}
-                className="absolute top-0 bottom-0 right-0 w-3 cursor-ew-resize hover:bg-rose-400/40 flex items-center justify-center z-30 group/handle"
-                title="Adjust end time of deleted region"
+                className="absolute top-0 bottom-0 right-0 translate-x-full w-4 cursor-ew-resize hover:bg-emerald-400/20 flex items-center justify-center z-30 group/handle"
+                title={t("st.waveform.restoreEnd")}
               >
-                <div className="w-0.5 h-7 bg-rose-300/80 rounded-full group-hover/handle:bg-white group-hover/handle:w-1 transition-all" />
+                <div className="w-2 h-9 bg-emerald-400/80 rounded-full border border-emerald-200 group-hover/handle:bg-white transition-colors" />
               </div>
             </div>
           );

@@ -1,14 +1,19 @@
-import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, memo } from "react";
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, memo } from "react";
 import axios from "axios";
 import { BACKEND_URL } from "../config";
 import { Layers, Plus } from "lucide-react";
 import "./audiostudio/studio.css";
 import { snapToGrid } from "./audiostudio/utils/audioMath";
+import { anchoredScroll, selectionZoom } from "./audiostudio/utils/timelineViewport";
 import { useProjectHistory } from "./audiostudio/hooks/useProjectHistory";
 import { useAudioEngine } from "./audiostudio/hooks/useAudioEngine";
+import { appendProjectTracks, createProjectPersistence } from "./audiostudio/utils/projectPersistence";
 import { useStudioLayout } from "./audiostudio/hooks/useStudioLayout";
 import { SelectionInspector } from "./audiostudio/components/SelectionInspector";
 import { useTimelineSelection } from "./audiostudio/hooks/useTimelineSelection";
+import { useClipEditor } from "./audiostudio/hooks/useClipEditor";
+import { ClipContents } from "./audiostudio/components/ClipContents";
+import { ClipEditingToolbar } from "./audiostudio/components/ClipEditingToolbar";
 import { PanelResizeHandle } from "./audiostudio/components/PanelResizeHandle";
 
 // Sub-components & Modals
@@ -30,9 +35,13 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
   // STATE MANAGEMENT
   // -------------------------------------------------------------
   const [projects, setProjects] = useState([]);
-  const [activeProject, setActiveProject] = useState(null);
+  const [activeProject, setActiveProjectState] = useState(null);
   const activeProjectStateRef = useRef(null);
-  useEffect(() => { activeProjectStateRef.current = activeProject; }, [activeProject]);
+  const setActiveProject = useCallback((next) => {
+    const project = typeof next === "function" ? next(activeProjectStateRef.current) : next;
+    activeProjectStateRef.current = project;
+    setActiveProjectState(project);
+  }, []);
   const [loading, setLoading] = useState(false);
   const [_error, setError] = useState(null);
   const [notificationMsg, setNotificationMsg] = useState(null);
@@ -116,6 +125,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     return () => observer.disconnect();
   }, [fitFiveTracks, isActive, activeProject?.id, activeProject?.tracks, trackSearch, modelFilter, minimizedTracks]);
   const timelineRulerRef = useRef(null);
+  const zoomAnchorRef = useRef(null);
   const fitTimeline = useCallback(() => {
     setZoomLevel(MIN_ZOOM);
     if (timelineContainerRef.current) timelineContainerRef.current.scrollLeft = 0;
@@ -127,11 +137,23 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     const onWheel = (event) => {
       if (!event.ctrlKey) return;
       event.preventDefault();
-      setZoomLevel((z) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z + (event.deltaY < 0 ? 0.5 : -0.5))));
+      const mixer = el.querySelector('.studio-mixer-heading')?.offsetWidth || 288;
+      const x = Math.max(mixer, event.clientX - el.getBoundingClientRect().left);
+      const laneWidth = Math.max(1, el.scrollWidth - mixer);
+      zoomAnchorRef.current = { fraction: (el.scrollLeft + x - mixer) / laneWidth, x: x - mixer };
+      setZoomLevel((z) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z * (event.deltaY < 0 ? 1.25 : .8))));
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
   }, [isActive, activeProject?.id]);
+  useLayoutEffect(() => {
+    const el = timelineContainerRef.current;
+    const anchor = zoomAnchorRef.current;
+    if (!el || !anchor) return;
+    const mixer = el.querySelector('.studio-mixer-heading')?.offsetWidth || 288;
+    el.scrollLeft = anchoredScroll(el.scrollWidth - mixer, anchor.fraction, anchor.x);
+    zoomAnchorRef.current = null;
+  }, [zoomLevel]);
   // Listening to the selection: pre-roll is remembered between sessions
   const [preRollSec, setPreRollSecState] = useState(() => {
     const raw = localStorage.getItem("audio-studio-preroll");
@@ -185,9 +207,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
   isLoopingRef.current = isLooping;
 
   const notifyTimerRef = useRef(null);
-  const pendingSaveRef = useRef(null);
-  const saveTimerRef = useRef(null);
-  const saveSeqRef = useRef(0);
+  const projectLoadSeqRef = useRef(0);
   const onApplyHistoryRef = useRef(null);
   const historyHookRef = useRef(null);
   const hasLoadedInitialDataRef = useRef(false);
@@ -198,6 +218,14 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     if (notifyTimerRef.current) clearTimeout(notifyTimerRef.current);
     notifyTimerRef.current = setTimeout(() => setNotificationMsg(null), 3000);
   }, []);
+
+  const persistence = useMemo(() => createProjectPersistence({
+    save: (projectId, tracks) => axios.post(`${BACKEND_URL}/api/project/${projectId}/save-state`, {
+      tracks: tracks.map(track => ({ ...track, clips: track.clips ?? null })),
+    }),
+    onError: () => showNotification("❌ Changes could not be saved. Please retry saving."),
+  }), [showNotification]);
+  useEffect(() => () => { persistence.flushAll().catch(() => {}); }, [persistence]);
 
   useEffect(() => {
     isActiveRef.current = isActive;
@@ -216,7 +244,8 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
   const {
     isPlaying,
     currentTime,
-    duration,
+    duration: decodedDuration,
+    trackAudioBuffers,
     masterVolume,
     setMasterVolume,
     trackPeakData,
@@ -235,7 +264,14 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     seekTo,
     setTrackPan
   } = useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isActive });
+  const duration = Math.max(.001, ...(activeProject?.tracks || []).map(track => Array.isArray(track.clips)
+    ? Math.max(track.timeline_duration || 0, ...track.clips.map(clip => clip.start + clip.duration))
+    : trackAudioBuffers?.current?.[track.id]?.duration || decodedDuration || activeProject?.duration || 30));
   useEffect(() => { decodedDurationRef.current = duration; }, [duration]);
+  const clipEditorRef = useRef(null);
+  const deleteClipRange = useCallback((...args) => clipEditorRef.current?.deleteRange(...args), []);
+  const splitClipAt = useCallback((...args) => clipEditorRef.current?.splitAt(...args), []);
+  const editTrackIds = useCallback(id => clipEditorRef.current?.selectedTracks.includes(id) ? clipEditorRef.current.selectedTracks : [id], []);
 
   const historyHook = useProjectHistory({
     onApplyHistory: (tracks) => onApplyHistoryRef.current?.(tracks),
@@ -245,33 +281,14 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
 
   // Update tracks with auto-save & history dispatch
   const updateProjectTracks = useCallback((newTracks, options = {}) => {
-    setActiveProject(prev => {
-      if (!prev) return prev;
-      const updated = { ...prev, tracks: newTracks };
-
-      // Push history unless from history undo/redo
-      if (!options.fromHistory && historyHookRef.current) {
-        historyHookRef.current.pushHistory(newTracks);
-      }
-
-      // Debounce auto-save
-      pendingSaveRef.current = newTracks;
-      saveSeqRef.current += 1;
-      const seq = saveSeqRef.current;
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-
-      saveTimerRef.current = setTimeout(async () => {
-        if (seq !== saveSeqRef.current) return;
-        try {
-          await axios.put(`${BACKEND_URL}/api/project/${prev.id}/tracks`, {
-            tracks: pendingSaveRef.current
-          });
-        } catch (_err) {}
-      }, options.immediate ? 0 : 400);
-
-      return updated;
-    });
-  }, []);
+    const project = activeProjectStateRef.current;
+    if (!project || (options.projectId && options.projectId !== project.id)) return false;
+    setActiveProject({ ...project, tracks: newTracks });
+    if (!options.fromHistory && historyHookRef.current) historyHookRef.current.pushHistory(newTracks);
+    persistence.schedule(project.id, newTracks);
+    if (options.immediate) persistence.flush(project.id).catch(() => {});
+    return true;
+  }, [setActiveProject, persistence]);
 
   useEffect(() => {
     onApplyHistoryRef.current = (targetTracks) => {
@@ -302,6 +319,9 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     handleFadeHandleMouseDown,
     handleCutResizeMouseDown,
   } = useTimelineSelection({
+    editDeleteRange: deleteClipRange,
+    splitAt: splitClipAt,
+    editTrackIds,
     activeProject,
     setActiveProject,
     activeTool,
@@ -312,6 +332,34 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     syncWebAudioGains,
     showNotification,
   });
+  const clipEditor = useClipEditor({ project: activeProject, selection: dragSelection, setSelection: setDragSelection,
+    buffers: trackAudioBuffers, currentTimeRef, updateTracks: updateProjectTracks, sync: syncWebAudioGains,
+    setProject: setActiveProject, snapGrid, getDuration: getProjectDuration });
+  clipEditorRef.current = clipEditor;
+  const zoomSelection = () => {
+    if (!clipEditor.range) return;
+    const el = timelineContainerRef.current;
+    if (!el) return;
+    const mixer = el.querySelector('.studio-mixer-heading')?.offsetWidth || 288;
+    const available = Math.max(1, el.clientWidth - mixer);
+    const { start, end } = clipEditor.range;
+    zoomAnchorRef.current = { fraction: start / duration, x: available * .075 };
+    const zoom = selectionZoom(duration, start, end, el.clientWidth, mixer, MAX_ZOOM);
+    if (zoom === zoomLevel) {
+      el.scrollLeft = anchoredScroll(el.scrollWidth - mixer, start / duration, available * .075);
+      zoomAnchorRef.current = null;
+    } else setZoomLevel(zoom);
+  };
+  const zoomAtPlayhead = (value) => {
+    const el = timelineContainerRef.current;
+    if (el) {
+      const mixer = el.querySelector('.studio-mixer-heading')?.offsetWidth || 288;
+      const fraction = (currentTimeRef.current || 0) / duration;
+      const pixel = (el.scrollWidth - mixer) * fraction - el.scrollLeft;
+      zoomAnchorRef.current = { fraction, x: Math.max(0, Math.min(el.clientWidth - mixer, pixel)) };
+    }
+    setZoomLevel(value);
+  };
 
   // Play or loop just the selection (starts a little early when pre-roll is on)
   const playSelection = useCallback((loop) => {
@@ -325,10 +373,14 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
   // FETCH PROJECTS & MEDIA LIBRARY
   // -------------------------------------------------------------
   const handleSelectProject = useCallback(async (projId) => {
+    const sequence = ++projectLoadSeqRef.current;
     stopPlayback();
     setLoading(true);
     try {
+      const previousId = activeProjectStateRef.current?.id;
+      if (previousId) await persistence.flush(previousId);
       const res = await axios.get(`${BACKEND_URL}/api/project/${projId}`);
+      if (sequence !== projectLoadSeqRef.current) return;
       const proj = res.data.project;
       setActiveProject(proj);
       historyHook.resetHistory(proj.tracks || []);
@@ -339,7 +391,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
 
         // Preload Web Audio buffers in small batches so opening larger projects stays responsive.
         const batchSize = 3;
-        for (let i = 0; i < proj.tracks.length && isActiveRef.current; i += batchSize) {
+        for (let i = 0; i < proj.tracks.length && isActiveRef.current && sequence === projectLoadSeqRef.current; i += batchSize) {
           await Promise.all(proj.tracks.slice(i, i + batchSize).map((t) => loadTrackAudio(t)));
         }
       }
@@ -347,9 +399,9 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     } catch (_err) {
       setError("Failed to load project details");
     } finally {
-      setLoading(false);
+      if (sequence === projectLoadSeqRef.current) setLoading(false);
     }
-  }, [isActive, stopPlayback, historyHook, populateTrackPeaks, loadTrackAudio, showNotification]);
+  }, [isActive, stopPlayback, historyHook, populateTrackPeaks, loadTrackAudio, showNotification, setActiveProject, persistence, t]);
 
   const fetchProjects = useCallback(async () => {
     try {
@@ -403,7 +455,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     };
 
     openFromHandoff();
-  }, [isActive, initialFilePath, handleSelectProject, onClearInitialFile, showNotification]);
+  }, [isActive, initialFilePath, handleSelectProject, onClearInitialFile, showNotification, t]);
 
   const fetchLibrary = useCallback(async () => {
     try {
@@ -480,6 +532,20 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     const handleKeyDown = (e) => {
       const activeTag = document.activeElement?.tagName?.toLowerCase();
       if (activeTag === "input" || activeTag === "textarea" || activeTag === "select") return;
+      if (document.activeElement?.isContentEditable) return;
+      const key = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && ['c', 'x', 'v'].includes(key)) {
+        e.preventDefault();
+        if (key === 'v') clipEditor.paste();
+        else clipEditor.copy(key === 'x');
+        return;
+      }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && key === 's') {
+        e.preventDefault(); clipEditor.splitAt(); return;
+      }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && key === 'f') {
+        e.preventDefault(); zoomSelection(); return;
+      }
 
       // Shift+Space plays just the selection, L loops it
       if ((e.code === "Space" || e.key === " ") && e.shiftKey && dragSelection) {
@@ -556,12 +622,21 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
 
       // Tools
       if (e.key === "v" || e.key === "V") { e.preventDefault(); setActiveTool("select"); }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "c" || e.key === "C")) {
+        e.preventDefault();
+        setActiveTool("cut");
+      }
       if (e.key === "z" || e.key === "Z") {
         if (!e.ctrlKey && !e.metaKey) { e.preventDefault(); applySilenceCut(); }
       }
 
       // Delete Cut or Selection (Del, Backspace, X)
       if (e.key === "Delete" || e.key === "Backspace" || e.key === "x" || e.key === "X") {
+        if (clipEditor.range) {
+          e.preventDefault();
+          clipEditor.deleteRange(clipEditor.range.trackId, clipEditor.range.start, clipEditor.range.end, e.shiftKey);
+          return;
+        }
         if (dragSelection) {
           e.preventDefault();
           const selStart = Math.min(dragSelection.start, dragSelection.end);
@@ -575,6 +650,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
 
       // Escape
       if (e.key === "Escape") {
+        clipEditor.selectClip(null, null);
         setDragSelection(null);
         setSelectedCut(null);
       }
@@ -618,6 +694,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
           : "🎛️ Normalizing audio peaks to -0.5 dBFS..."
       );
       // Normalize → persisted project track → refreshed peaks and audio → mixer.
+      await persistence.flush(activeProject.id);
       const res = await axios.post(
         `${BACKEND_URL}/api/project/${activeProject.id}/track/${trackId}/normalize?mode=${mode}&target_lufs=-14`
       );
@@ -635,7 +712,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     } catch (_err) {
       showNotification("❌ Failed to normalize track");
     }
-  }, [activeProject, showNotification, updateProjectTracks, loadTrackAudio, pausePlayback, populateTrackPeaks]);
+  }, [activeProject, showNotification, updateProjectTracks, loadTrackAudio, pausePlayback, populateTrackPeaks, persistence]);
 
   const handleScanBleed = useCallback(async (trackId) => {
     if (!activeProject) return;
@@ -646,21 +723,33 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
         min_confidence: 0.45
       });
       const regions = res.data.bleed_regions || [];
-      const updated = activeProject.tracks.map(t => t.id === trackId ? { ...t, bleed_regions: regions } : t);
-      updateProjectTracks(updated);
+      const project = activeProjectStateRef.current;
+      if (project?.id !== activeProject.id) return;
+      const updated = project.tracks.map(t => t.id === trackId ? { ...t, bleed_regions: regions } : t);
+      updateProjectTracks(updated, { projectId: activeProject.id });
       showNotification(`✨ Found ${regions.length} music bleed regions`);
     } catch (_err) {
       showNotification("❌ Failed to scan bleed");
     }
   }, [activeProject, showNotification, updateProjectTracks]);
 
-  const handleDeleteTrack = useCallback((trackId) => {
+  const handleDeleteTrack = useCallback(async (trackId) => {
     if (!activeProject) return;
-    const updated = activeProject.tracks.filter(t => t.id !== trackId);
-    updateProjectTracks(updated);
-    syncWebAudioGains(updated);
-    showNotification("🗑️ Track deleted from project");
-  }, [activeProject, updateProjectTracks, syncWebAudioGains, showNotification]);
+    try {
+      await persistence.flush(activeProject.id);
+      await axios.delete(`${BACKEND_URL}/api/project/${activeProject.id}/track/${trackId}`);
+      const project = activeProjectStateRef.current;
+      if (project?.id !== activeProject.id) return;
+      const updated = project.tracks.filter(t => t.id !== trackId);
+      updateProjectTracks(updated, { projectId: activeProject.id, fromHistory: true });
+      // A file deletion cannot be undone by replaying a JSON snapshot.
+      historyHookRef.current?.resetHistory(updated);
+      syncWebAudioGains(updated);
+      showNotification("🗑️ Track deleted from project");
+    } catch (_err) {
+      showNotification(_err.response?.data?.detail || "❌ Failed to delete track");
+    }
+  }, [activeProject, updateProjectTracks, syncWebAudioGains, showNotification, persistence]);
 
   const handleRenameTrack = useCallback((trackId) => {
     if (!activeProject || !editingName.trim()) return;
@@ -681,6 +770,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     }
     setLoading(true);
     try {
+      await persistence.flush(projId);
       await axios.delete(`${BACKEND_URL}/api/project/${projId}`);
       showNotification(`🗑️ Deleted project "${confirmName}"`);
 
@@ -706,14 +796,14 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     } finally {
       setLoading(false);
     }
-  }, [activeProject, stopPlayback, handleSelectProject, showNotification]);
+  }, [activeProject, stopPlayback, handleSelectProject, showNotification, setActiveProject, persistence, t]);
 
   const handleCreateProject = useCallback(async () => {
     if (!newProjFile && !selectedLibPath) return;
     setLoading(true);
     try {
       const formData = new FormData();
-      formData.append("name", newProjName);
+      formData.append("project_name", newProjName);
       if (newProjFile) formData.append("file", newProjFile);
       if (selectedLibPath) formData.append("library_path", selectedLibPath);
       if (createDuration) formData.append("duration", createDuration);
@@ -731,7 +821,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     } finally {
       setLoading(false);
     }
-  }, [newProjFile, selectedLibPath, newProjName, createDuration, fetchProjects, handleSelectProject, showNotification]);
+  }, [newProjFile, selectedLibPath, newProjName, createDuration, fetchProjects, handleSelectProject, showNotification, t]);
 
   const handleRunPass = useCallback(async () => {
     if (!activeProject) return;
@@ -747,13 +837,19 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
         demucs_stems: passDemucsStems,
         spleeter_stems: passSpleeterStems
       };
-      const res = await axios.post(`${BACKEND_URL}/api/project/${activeProject.id}/run-pass`, payload);
+      const projectId = activeProject.id;
+      await persistence.flush(projectId);
+      const res = await axios.post(`${BACKEND_URL}/api/project/${projectId}/run-pass`, payload);
       const newTracks = res.data.new_tracks || [];
-      const updated = [...activeProject.tracks, ...newTracks];
-      updateProjectTracks(updated);
+      const updated = appendProjectTracks(activeProjectStateRef.current, projectId, newTracks);
+      if (!updated) return;
+      updateProjectTracks(updated, { projectId });
+      syncWebAudioGains(updated);
       for (const t of newTracks) {
+        if (activeProjectStateRef.current?.id !== projectId) return;
         await loadTrackAudio(t);
       }
+      if (activeProjectStateRef.current?.id !== projectId) return;
       setShowPassModal(false);
       showNotification(`✅ Added ${newTracks.length} stems from ${passModel.toUpperCase()} pass!`);
     } catch (_err) {
@@ -761,7 +857,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     } finally {
       setPassRunning(false);
     }
-  }, [activeProject, passName, passModel, passRoformerModel, passTigerTarget, passTigerOverlap, passDemucsStems, passSpleeterStems, showNotification, updateProjectTracks, loadTrackAudio]);
+  }, [activeProject, passName, passModel, passRoformerModel, passTigerTarget, passTigerOverlap, passDemucsStems, passSpleeterStems, showNotification, updateProjectTracks, loadTrackAudio, persistence, syncWebAudioGains]);
 
   const handleImportTrack = useCallback(async () => {
     if (!activeProject || !importFile) return;
@@ -770,13 +866,18 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
       const formData = new FormData();
       formData.append("file", importFile);
       formData.append("track_name", importTrackName);
-      const res = await axios.post(`${BACKEND_URL}/api/project/${activeProject.id}/import-track`, formData, {
+      const projectId = activeProject.id;
+      await persistence.flush(projectId);
+      const res = await axios.post(`${BACKEND_URL}/api/project/${projectId}/import-track`, formData, {
         headers: { "Content-Type": "multipart/form-data" }
       });
       const newTrack = res.data.track;
-      const updated = [...activeProject.tracks, newTrack];
-      updateProjectTracks(updated);
+      const updated = appendProjectTracks(activeProjectStateRef.current, projectId, [newTrack]);
+      if (!updated) return;
+      updateProjectTracks(updated, { projectId });
+      syncWebAudioGains(updated);
       await loadTrackAudio(newTrack);
+      if (activeProjectStateRef.current?.id !== projectId) return;
       setShowImportModal(false);
       setImportFile(null);
       showNotification("✅ Voiceover track imported!");
@@ -785,14 +886,16 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     } finally {
       setLoading(false);
     }
-  }, [activeProject, importFile, importTrackName, updateProjectTracks, loadTrackAudio, showNotification]);
+  }, [activeProject, importFile, importTrackName, updateProjectTracks, loadTrackAudio, showNotification, persistence, syncWebAudioGains]);
 
   const handleExportMix = useCallback(async () => {
     if (!activeProject) return;
     setIsRendering(true);
     setRenderProgress(t("st.app.renderingMix"));
     try {
+      await persistence.flush(activeProject.id);
       const res = await axios.post(`${BACKEND_URL}/api/project/${activeProject.id}/render-mix`);
+      if (activeProjectStateRef.current?.id !== activeProject.id) return;
       setExportPreviewData({
         type: "audio",
         title: "Master Audio Mixdown",
@@ -808,14 +911,16 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
       setIsRendering(false);
       setRenderProgress("");
     }
-  }, [activeProject, showNotification]);
+  }, [activeProject, showNotification, persistence, t]);
 
   const handleRemuxVideo = useCallback(async () => {
     if (!activeProject) return;
     setIsRendering(true);
     setRenderProgress(t("st.app.remuxingVideo"));
     try {
-      const res = await axios.post(`${BACKEND_URL}/api/project/${activeProject.id}/remux-video`);
+      await persistence.flush(activeProject.id);
+      const res = await axios.post(`${BACKEND_URL}/api/project/${activeProject.id}/mux-video`);
+      if (activeProjectStateRef.current?.id !== activeProject.id) return;
       setExportPreviewData({
         type: "video",
         title: "Remuxed HD Video (Clean Audio)",
@@ -830,19 +935,18 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
       setIsRendering(false);
       setRenderProgress("");
     }
-  }, [activeProject, showNotification]);
+  }, [activeProject, showNotification, persistence, t]);
 
   const saveProjectManual = useCallback(async () => {
-    if (!activeProject) return;
+    const project = activeProjectStateRef.current;
+    if (!project) return;
     try {
-      await axios.put(`${BACKEND_URL}/api/project/${activeProject.id}/tracks`, {
-        tracks: activeProject.tracks
-      });
+      await persistence.saveNow(project.id, project.tracks);
       showNotification("💾 Project saved successfully");
     } catch (_err) {
       showNotification("❌ Save failed");
     }
-  }, [activeProject, showNotification]);
+  }, [showNotification, persistence]);
 
   // -------------------------------------------------------------
   // RENDER MAIN WORKSPACE
@@ -890,11 +994,17 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
       />
 
       {activeProject && (
+        <ClipEditingToolbar tracks={activeProject.tracks || []} editor={clipEditor} zoomSelection={zoomSelection} />
+      )}
+      {activeProject && (
         <SelectionInspector
           tracks={activeProject.tracks || []}
           selection={dragSelection}
           projectDuration={getProjectDuration()}
           setSelectionRange={setSelectionRange}
+          deleteSelection={() => {
+            if (dragSelection) applyDeleteCut(dragSelection.trackId, dragSelection.start, dragSelection.end);
+          }}
           fadeOutMs={fadeOutDurationMs}
           fadeInMs={fadeInDurationMs}
           setFadeOutMs={setFadeOutDurationMs}
@@ -952,7 +1062,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
         setShowLayoutControls={setShowLayoutControls}
         leftOffset={activeProject?.video_file ? (layout.videoExpanded ? layout.videoWidth : 40) : 0}
         zoomLevel={zoomLevel}
-        setZoomLevel={setZoomLevel}
+        setZoomLevel={zoomAtPlayhead}
         onFitTimeline={fitTimeline}
         fitFiveTracks={fitFiveTracks}
         setFitFiveTracks={setFitFiveTracks}
@@ -1060,7 +1170,11 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
                       removeCut={removeCut}
                       applyDeleteCut={applyDeleteCut}
                       applySilenceCut={applySilenceCut}
-                    />
+                    >
+                      <ClipContents track={track} duration={duration}
+                        sourceDuration={trackAudioBuffers?.current?.[track.id]?.duration || decodedDuration}
+                        peaks={trackPeakData.current} buffers={trackAudioBuffers?.current} editor={clipEditor} />
+                    </TrackWaveform>
                   </div>
                 ))
               ) : (
@@ -1087,7 +1201,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
         zoomLevel={zoomLevel}
         timelineContainerRef={timelineContainerRef}
       />
-      <div className="studio-status"><span>{passRunning ? "Separation in progress…" : isRendering ? "Rendering mix…" : activeProject ? `${tracks.filter(track => !track.muted).length} unmuted · ${tracks.filter(track => track.solo).length} solo` : "Ready for your first project"}</span><span>Space: play / pause · V: select · Z: silence · Shift+Space: play selection · L: loop selection · ←/→: nudge selection (Ctrl: end edge, Shift: ×10) · M: marker · [ ]: previous/next marker · Double-click a track header: minimize</span></div>
+      <div className="studio-status"><span>{passRunning ? "Separation in progress…" : isRendering ? "Rendering mix…" : activeProject ? `${tracks.filter(track => !track.muted).length} unmuted · ${tracks.filter(track => track.solo).length} solo` : "Ready for your first project"}</span><span>{t('st.shortcuts.status')}</span></div>
 
       {/* Modals */}
       <StudioModals

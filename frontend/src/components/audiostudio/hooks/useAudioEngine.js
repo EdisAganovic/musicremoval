@@ -3,6 +3,7 @@ import axios from "axios";
 import { BACKEND_URL } from "../../../config";
 import { makeHannCurve, generatePeaks } from "../utils/audioMath";
 import { SILENT_LEVELS, readStereoLevels } from "../utils/channelLevels";
+import { scheduleClips } from "../utils/scheduleClips.js";
 
 export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isActive = true }) {
   const [isPlaying, setIsPlaying] = useState(false);
@@ -102,7 +103,18 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
           fadeIn: Math.min(dur * 0.48, Math.max(0, (c.fade_in_ms ?? 100) / 1000.0)),
         };
       })
-      .sort((a, b) => a.start - b.start);
+      .sort((a, b) => a.start - b.start)
+      .reduce((ranges, cut) => {
+        const previous = ranges[ranges.length - 1];
+        // Overlapping hard cuts form one gap; never restore gain inside it.
+        if (previous && previous.fadeOut === 0 && previous.fadeIn === 0 &&
+            cut.fadeOut === 0 && cut.fadeIn === 0 && cut.start <= previous.end) {
+          previous.end = Math.max(previous.end, cut.end);
+        } else {
+          ranges.push(cut);
+        }
+        return ranges;
+      }, []);
 
     if (cuts.length === 0) {
       gainNode.gain.setValueAtTime(baseVol, now);
@@ -127,10 +139,10 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
         const t = (offset - c.start) / c.fadeOut;
         initial = baseVol * 0.5 * (1.0 + Math.cos(Math.PI * t));
         break;
-      } else if (offset >= c.start + c.fadeOut && offset <= c.end - c.fadeIn) {
+      } else if (offset >= c.start + c.fadeOut && offset < c.end - c.fadeIn) {
         initial = 0.0;
         break;
-      } else if (offset > c.end - c.fadeIn && offset <= c.end) {
+      } else if (c.fadeIn > 0 && offset >= c.end - c.fadeIn && offset < c.end) {
         const t = (offset - (c.end - c.fadeIn)) / c.fadeIn;
         initial = baseVol * 0.5 * (1.0 - Math.cos(Math.PI * t));
         break;
@@ -182,10 +194,47 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
 
   // Sync gains across all active tracks
   const syncWebAudioGains = useCallback((tracks) => {
-    if (!audioCtxRef.current || !tracks) return;
+    if (!tracks) return;
+    const arrangementChanged = JSON.stringify(lastTracksRef.current.filter(t => Array.isArray(t.clips)).map(t => [t.id, t.clips])) !== JSON.stringify(tracks.filter(t => Array.isArray(t.clips)).map(t => [t.id, t.clips]));
+    lastTracksRef.current = tracks;
+    if (!audioCtxRef.current) return;
     const ctx = audioCtxRef.current;
     const hasSolo = tracks.some(t => t.solo);
-    const currentOffset = pauseOffsetRef.current || 0;
+    const baseOffset = pauseOffsetRef.current || 0;
+    const currentOffset = isPlayingRef.current
+      ? baseOffset + Math.max(0, ctx.currentTime - startTimeRef.current)
+      : baseOffset;
+    if (arrangementChanged && isPlayingRef.current && startPlaybackRef.current) {
+      pauseOffsetRef.current = currentOffset;
+      currentTimeRef.current = currentOffset;
+      startPlaybackRef.current(tracks);
+      return;
+    }
+
+    const activeTrackIds = new Set(tracks.map(t => String(t.id)));
+    Object.keys(trackSourceNodes.current).forEach(trackId => {
+      if (!activeTrackIds.has(trackId)) {
+        const src = trackSourceNodes.current[trackId];
+        if (src) {
+          try {
+            src.stop();
+            src.disconnect();
+          } catch (_e) {}
+        }
+        delete trackSourceNodes.current[trackId];
+      }
+    });
+    Object.keys(trackGainNodes.current).forEach(trackId => {
+      if (!activeTrackIds.has(trackId)) {
+        const gainNode = trackGainNodes.current[trackId];
+        if (gainNode) {
+          try {
+            gainNode.gain.cancelScheduledValues(ctx.currentTime);
+          } catch (_e) {}
+          gainNode.gain.setValueAtTime(0.0, ctx.currentTime);
+        }
+      }
+    });
 
     tracks.forEach(track => {
       const gainNode = trackGainNodes.current[track.id];
@@ -252,7 +301,7 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
         }
       }
 
-      setDuration(prev => Math.max(prev, audioBuffer.duration));
+      setDuration(Math.max(...Object.values(trackAudioBuffers.current).map(buffer => buffer.duration)));
       return audioBuffer;
     } catch (_err) {
       return null;
@@ -447,6 +496,13 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
     const hasSolo = tracks.some(t => t.solo);
 
     tracks.forEach(track => {
+      if (Array.isArray(track.clips)) {
+        const gainNode = trackGainNodes.current[track.id];
+        if (!gainNode) return;
+        applyCutsAutomationToGainNode(gainNode, track, offset, ctx, hasSolo ? !track.solo : track.muted);
+        trackSourceNodes.current[track.id] = scheduleClips(ctx, track, trackAudioBuffers.current, gainNode, offset, applyCutsAutomationToGainNode);
+        return;
+      }
       const buffer = trackAudioBuffers.current[track.id];
       if (!buffer) return;
 

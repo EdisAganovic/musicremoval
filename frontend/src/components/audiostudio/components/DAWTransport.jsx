@@ -6,6 +6,7 @@ import {
   Volume2,
   VolumeX,
   MousePointer,
+  Scissors,
   RotateCcw,
   Magnet,
   Flag
@@ -132,6 +133,17 @@ export function DAWTransport({
             <span className="hidden sm:inline">{t("st.transport.silence")}</span>
           </button>
         </div>
+
+        <button
+          type="button"
+          onClick={() => setActiveTool("cut")}
+          aria-pressed={activeTool === "cut"}
+          title={t("st.transport.cutToolTitle")}
+          className={`studio-transport-control flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${activeTool === "cut" ? "border-rose-400 bg-rose-600 text-white" : "border-gray-700/60 bg-[#172038] text-gray-300 hover:text-white"}`}
+        >
+          <Scissors className="w-3.5 h-3.5" />
+          <span>{t("st.transport.cut")}</span>
+        </button>
 
         {/* Marker */}
         <button

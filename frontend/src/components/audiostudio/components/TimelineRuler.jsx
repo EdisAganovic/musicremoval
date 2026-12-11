@@ -1,5 +1,6 @@
-import React, { useRef, useCallback } from "react";
+import React, { useRef, useCallback, useEffect, useState } from "react";
 import { formatTime, snapToGrid } from "../utils/audioMath";
+import { rulerTicks } from "../utils/timelineViewport";
 
 export function TimelineRuler({
   duration,
@@ -17,6 +18,22 @@ export function TimelineRuler({
   onMarkerRemove
 }) {
   const isScrubbingRef = useRef(false);
+  const [viewport, setViewport] = useState({ width: 1000, from: 0, to: 1 });
+  useEffect(() => {
+    const ruler = timelineRulerRef.current;
+    const container = ruler?.closest('.studio-timeline');
+    if (!ruler || !container) return;
+    const update = () => {
+      const rect = ruler.getBoundingClientRect();
+      const view = container.getBoundingClientRect();
+      const mixer = container.querySelector('.studio-mixer-heading')?.offsetWidth || 288;
+      setViewport({ width: rect.width, from: Math.max(0, (view.left + mixer - rect.left) / rect.width), to: Math.min(1, (view.right - rect.left) / rect.width) });
+    };
+    update();
+    const observer = new ResizeObserver(update); observer.observe(ruler); observer.observe(container);
+    container.addEventListener('scroll', update, { passive: true });
+    return () => { observer.disconnect(); container.removeEventListener('scroll', update); };
+  }, [timelineRulerRef, zoomLevel, duration]);
 
   const handleRulerMouseDown = useCallback((e) => {
     e.preventDefault();
@@ -60,12 +77,7 @@ export function TimelineRuler({
   }, [duration, setHoverTime, timelineRulerRef]);
 
   // Generate dynamic ruler ticks based on duration and zoom
-  const numMajorTicks = Math.max(4, Math.min(40, Math.round(10 * zoomLevel)));
-  const ticks = Array.from({ length: numMajorTicks + 1 }, (_, i) => {
-    const t = (i / numMajorTicks) * (duration || 30);
-    const pct = (i / numMajorTicks) * 100;
-    return { time: t, pct };
-  });
+  const ticks = rulerTicks(duration || 30, viewport.width, viewport.from, viewport.to);
 
   return (
     <div
@@ -81,10 +93,10 @@ export function TimelineRuler({
         <div
           key={idx}
           className="absolute top-0 bottom-0 flex flex-col justify-between pointer-events-none"
-          style={{ left: `${tick.pct}%` }}
+          style={{ left: `${tick.time / (duration || 30) * 100}%` }}
         >
           <span className="text-[9px] font-mono font-semibold text-gray-400 pl-1">
-            {formatTime(tick.time)}
+            {tick.step < 1 ? `${tick.time.toFixed(3)}s` : formatTime(tick.time)}
           </span>
           <div className="w-px h-2 bg-gray-700 self-start" />
         </div>

@@ -25,6 +25,7 @@ function describeChange(prev, next) {
     else if (t.solo !== p.solo) labels.push(`${t.solo ? "Solo" : "Unsolo"} ${name}`);
     else if (t.volume !== p.volume) labels.push(`Volume of ${name}`);
     else if (t.pan !== p.pan) labels.push(`Pan of ${name}`);
+    else if (JSON.stringify(t.clips) !== JSON.stringify(p.clips)) labels.push(`Edited clips on ${name}`);
     else if (tc.length > pc.length) {
       const cut = tc.find((c) => !pc.some((o) => o.id === c.id)) || tc[tc.length - 1];
       const secs = Math.max(0, (cut.end - cut.start)).toFixed(1);

@@ -7,7 +7,7 @@ import { translate } from "../../../i18n";
 
 const API = `${BACKEND_URL}/api/studio-export-jobs`;
 const TERMINAL = new Set(["completed", "failed", "cancelled"]);
-const snapshot = tracks => tracks.map(({ id, name, volume, pan, muted, solo, cuts }) => ({ id, name, volume: volume ?? 1, pan: pan ?? 0, muted: !!muted, solo: !!solo, cuts: cuts || [] }));
+const snapshot = tracks => tracks.map(({ id, name, volume, pan, muted, solo, cuts, clips, timeline_duration }) => ({ id, name, volume: volume ?? 1, pan: pan ?? 0, muted: !!muted, solo: !!solo, cuts: cuts || [], clips: clips ?? null, timeline_duration }));
 const message = error => typeof error.response?.data?.detail === "string" ? error.response.data.detail : translate("st.batch.errUpdate");
 
 export function BatchExportModal({ show, onClose, activeProject, projects }) {

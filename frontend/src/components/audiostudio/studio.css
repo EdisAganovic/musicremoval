@@ -273,3 +273,35 @@
 .studio-inspector-title { font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #6f7b8a; margin-right: 2px; }
 .studio-inspector-sep { width: 1px; height: 18px; background: #2b333c; }
 .studio-inspector input[type=number]::-webkit-inner-spin-button { opacity: .5; }
+.studio-clip-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 12px; background: #101920; border-bottom: 1px solid #2a3540; font-size: 11px; color: #d1d5db; z-index: 45; }
+.studio-clip-toolbar button, .studio-clip-toolbar select, .studio-clip-toolbar summary { display: inline-flex; align-items: center; gap: 5px; padding: 5px 8px; border: 1px solid #344252; border-radius: 6px; background: #17232d; cursor: pointer; }
+.studio-clip-toolbar select { max-width: 160px; }
+.studio-clip-toolbar button:hover { background: #283b49; }
+.studio-clip-toolbar button:disabled { opacity: .35; cursor: default; }
+.studio-clip-toolbar label { display: flex; align-items: center; gap: 5px; }
+.studio-clip-toolbar details { position: relative; }
+.studio-clip-group-menu { position: absolute; right: 0; top: 100%; min-width: 220px; max-height: 280px; overflow: auto; background: #101920; border: 1px solid #536578; border-radius: 6px; padding: 10px; box-shadow: 0 10px 30px #0008; }
+.studio-clip-group-menu label { padding: 7px 0; }
+.studio-audio-clip { position: absolute; top: 3px; bottom: 3px; border: 1px solid var(--clip-color); border-radius: 4px; background: #15212de0; z-index: 5; min-width: 2px; }
+.studio-audio-clip-selected { outline: 2px solid #fbbf24; outline-offset: -1px; z-index: 6; }
+.studio-clip-header { height: 21px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 10px; overflow: hidden; background: color-mix(in srgb, var(--clip-color) 30%, #101920); color: #e5e7eb; font-size: 10px; cursor: grab; white-space: nowrap; }
+.studio-clip-header span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.studio-clip-header:active { cursor: grabbing; }
+.studio-clip-trim { position: absolute; top: 21px; bottom: 0; width: 9px; cursor: ew-resize; z-index: 8; background: #6ee7b733; border: 1px solid #6ee7b777; }
+.studio-clip-trim:hover { background: #6ee7b7aa; }
+.studio-clip-trim-start { left: -1px; border-radius: 3px 0 0 3px; }
+.studio-clip-trim-end { right: -1px; border-radius: 0 3px 3px 0; }
+.studio-shortcuts { width: min(760px, calc(100vw - 32px)); max-height: 85vh; padding: 0; margin: auto; border: 1px solid #435364; border-radius: 12px; color: #e5e7eb; background: #101920; box-shadow: 0 24px 80px #0009; overflow: auto; }
+.studio-shortcuts::backdrop { background: #0009; backdrop-filter: blur(3px); }
+.studio-shortcuts-content { padding: 20px; }
+.studio-shortcuts header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.studio-shortcuts h2 { display: flex; align-items: center; gap: 9px; font-size: 17px; font-weight: 700; }
+.studio-shortcuts header button { padding: 6px; border-radius: 6px; }
+.studio-shortcuts header button:hover { background: #293b49; }
+.studio-shortcuts-note { color: #a1aebc; font-size: 12px; line-height: 1.6; margin: 12px 0 18px; }
+.studio-shortcuts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 28px; }
+.studio-shortcuts h3 { margin-bottom: 10px; color: #6ee7b7; font-weight: 700; font-size: 12px; }
+.studio-shortcuts dl > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 10px; padding: 7px 0; border-bottom: 1px solid #ffffff0d; }
+.studio-shortcuts kbd { display: inline-block; padding: 2px 5px; border: 1px solid #4b5968; border-bottom-width: 2px; border-radius: 4px; background: #1c2a35; color: #f3f4f6; font-family: ui-monospace, monospace; font-size: 10px; white-space: nowrap; }
+.studio-shortcuts dd { flex: 1; min-width: 110px; font-size: 11px; line-height: 1.6; color: #cbd5e1; }
+@media (max-width: 600px) { .studio-shortcuts-grid { grid-template-columns: 1fr; } .studio-shortcuts-content { padding: 16px; } }

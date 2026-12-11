@@ -3,7 +3,7 @@ import { ZoomIn, ZoomOut, Maximize } from "lucide-react";
 import { useLanguage } from "../../../i18n/LanguageContext";
 
 export const MIN_ZOOM = 1.0;
-export const MAX_ZOOM = 5.0;
+export const MAX_ZOOM = 1000.0;
 
 /** Zoom cluster that lives on the timeline ruler, next to the thing it changes. */
 export function TimelineZoomControls({ zoomLevel, setZoomLevel, onFit }) {
@@ -20,7 +20,7 @@ export function TimelineZoomControls({ zoomLevel, setZoomLevel, onFit }) {
         type="button"
         className={btn}
         disabled={zoomLevel <= MIN_ZOOM}
-        onClick={() => setZoomLevel((z) => Math.max(MIN_ZOOM, z - 0.5))}
+        onClick={() => setZoomLevel((z) => Math.max(MIN_ZOOM, z / 1.5))}
         title={t("st.zoom.outTitle")}
         aria-label={t("st.zoom.outAria")}
       >
@@ -33,7 +33,7 @@ export function TimelineZoomControls({ zoomLevel, setZoomLevel, onFit }) {
         type="button"
         className={btn}
         disabled={zoomLevel >= MAX_ZOOM}
-        onClick={() => setZoomLevel((z) => Math.min(MAX_ZOOM, z + 0.5))}
+        onClick={() => setZoomLevel((z) => Math.min(MAX_ZOOM, z * 1.5))}
         title={t("st.zoom.inTitle")}
         aria-label={t("st.zoom.inAria")}
       >

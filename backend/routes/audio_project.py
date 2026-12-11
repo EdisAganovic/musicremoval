@@ -31,13 +31,14 @@ from core.constants import (
 )
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 # Project directory
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "modules")))
 
 from services.audio_asset_lock import audio_asset_lock
+from services.audio_clip_schema import AudioClip, RegionCut
 
 PROJECTS_DIR = os.path.abspath("projects")
 PRESETS_FILE = os.path.abspath("data/project_presets.json")
@@ -61,30 +62,20 @@ router = APIRouter(prefix="/api/project", tags=["audio_project"])
 # PYDANTIC SCHEMAS
 # -------------------------------------------------------------
 
-class RegionCut(BaseModel):
-    id: str
-    start: float
-    end: float
-    fade_in_ms: int = Field(default=100, ge=0)
-    fade_out_ms: int = Field(default=100, ge=0)
-    label: str | None = "Silenced Region"
-
-
 class TrackState(BaseModel):
+    # Asset locations and generated metadata belong to the server. Ignore those
+    # fields in legacy full-track payloads rather than persisting client paths.
+    model_config = ConfigDict(allow_inf_nan=False)
     id: str
-    name: str
-    model: str
-    stem_type: str
-    file_path: str
-    audio_url: str
-    color: str
-    volume: float = 1.0
-    pan: float = 0.0
+    name: str | None = None
+    color: str | None = None
+    volume: float = Field(default=1.0, ge=0, le=1.5)
+    pan: float = Field(default=0.0, ge=-1, le=1)
     muted: bool = False
     solo: bool = False
     cuts: list[RegionCut] = []
-    bleed_regions: list[dict[str, Any]] = []
-    peaks: dict[str, Any] | None = None
+    clips: list[AudioClip] | None = None
+    timeline_duration: float | None = Field(default=None, ge=0)
 
 
 class ProjectSaveRequest(BaseModel):
@@ -162,10 +153,9 @@ async def stream_project_media(file: str | None = None, path: str | None = None)
         DOWNLOAD_DIR,
         os.path.abspath("uploads"),
         os.path.abspath("projects"),
-        os.path.abspath("."),
     ]
-    clean_lower = clean_path.lower()
-    if not any(clean_lower.startswith(r.lower()) or clean_lower == r.lower() for r in _allowed):
+    resolved = Path(clean_path).resolve()
+    if not any(resolved.is_relative_to(Path(root).resolve()) for root in _allowed):
         raise HTTPException(status_code=403, detail="Access to this path is not allowed")
 
     ext = os.path.splitext(clean_path)[1].lower()
@@ -181,7 +171,15 @@ async def stream_project_media(file: str | None = None, path: str | None = None)
         '.flac': 'audio/flac',
         '.ogg': 'audio/ogg'
     }
-    media_type = media_types.get(ext, 'video/mp4')
+    media_types.update({
+        '.m4a': 'audio/mp4', '.wma': 'audio/x-ms-wma',
+        '.opus': 'audio/ogg', '.aif': 'audio/aiff', '.aiff': 'audio/aiff',
+        '.m4v': 'video/mp4', '.mpeg': 'video/mpeg', '.mpg': 'video/mpeg',
+        '.wmv': 'video/x-ms-wmv', '.flv': 'video/x-flv', '.ts': 'video/mp2t',
+    })
+    if ext not in media_types:
+        raise HTTPException(status_code=403, detail="Only media files can be streamed")
+    media_type = media_types[ext]
     filename = os.path.basename(clean_path)
     encoded_filename = urllib.parse.quote(filename)
 
@@ -426,9 +424,14 @@ async def delete_project_track(project_id: str, track_id: str):
     if not target:
         raise HTTPException(status_code=404, detail="Track not found in project")
 
+    if any(c.get('source_track_id') == track_id for t in tracks if t['id'] != track_id for c in t.get('clips') or []):
+        raise HTTPException(status_code=409, detail="This track supplies audio to clips on another track. Remove those clips first.")
+
     # If it's a generated or imported stem (not the source_wav), delete file from disk
     file_path = target.get("file_path")
     source_wav = data.get("source_wav")
+    if file_path and not Path(file_path).resolve().is_relative_to(Path(get_project_dir(project_id)).resolve()):
+        raise HTTPException(status_code=403, detail="Track audio is outside this project")
     if file_path and os.path.exists(file_path) and os.path.abspath(file_path) != os.path.abspath(source_wav or ""):
         with audio_asset_lock:
             if os.path.exists(file_path):
@@ -514,7 +517,14 @@ async def normalize_track(
             return float(gain_factor), float(current_peak)
 
     gain_factor, orig_peak = await asyncio.to_thread(_do_normalize)
-    track["peaks"] = await asyncio.to_thread(compute_audio_peaks, file_path)
+    peaks = await asyncio.to_thread(compute_audio_peaks, file_path)
+    # Audio processing yields to other edits; update only the generated peaks in
+    # the latest project instead of writing the pre-normalization snapshot back.
+    data = load_project_json(project_id)
+    track = next((t for t in data.get("tracks", []) if t["id"] == track_id), None)
+    if not track:
+        raise HTTPException(status_code=404, detail="Track was deleted during normalization")
+    track["peaks"] = peaks
     data["updated_at"] = time.time()
     save_project_json(project_id, data)
     label = f"{target_lufs} LUFS" if mode == "lufs" else f"Peak: {orig_peak:.3f}"
@@ -619,6 +629,7 @@ async def import_external_track(
         "peaks": peaks
     }
 
+    data = load_project_json(project_id)
     data.setdefault("tracks", []).append(new_track)
     data["updated_at"] = time.time()
     save_project_json(project_id, data)
@@ -645,6 +656,10 @@ async def scan_track_bleed(project_id: str, payload: ScanBleedRequest):
         raise HTTPException(status_code=404, detail="Track audio file missing")
 
     regions = await asyncio.to_thread(detect_music_bleed, audio_path, min_confidence=payload.min_confidence or 0.5)
+    data = load_project_json(project_id)
+    track = next((t for t in data.get("tracks", []) if t["id"] == payload.track_id), None)
+    if not track:
+        raise HTTPException(status_code=404, detail="Track was deleted during scanning")
     track["bleed_regions"] = regions
     save_project_json(project_id, data)
 
@@ -663,10 +678,24 @@ async def save_project_state(project_id: str, payload: ProjectSaveRequest):
         data["name"] = payload.project_name
 
     # Update tracks list
-    updated_tracks_dict = {t.id: t.dict() for t in payload.tracks}
+    updated_tracks_dict = {t.id: t.model_dump(exclude_unset=True, exclude_none=True) for t in payload.tracks}
+    known_ids = {tr["id"] for tr in data.get("tracks", [])}
+    if len(updated_tracks_dict) != len(payload.tracks) or not set(updated_tracks_dict).issubset(known_ids):
+        raise HTTPException(status_code=400, detail="Unknown or duplicate track IDs")
+    for track in payload.tracks:
+        if track.clips is not None:
+            if len({c.id for c in track.clips}) != len(track.clips):
+                raise HTTPException(status_code=400, detail="Duplicate clip IDs")
+            for clip in track.clips:
+                if clip.source_track_id not in known_ids or clip.source_start + clip.duration > clip.source_duration + .001:
+                    raise HTTPException(status_code=400, detail="Invalid clip source or trim bounds")
     for tr in data.get("tracks", []):
         if tr["id"] in updated_tracks_dict:
             tr.update(updated_tracks_dict[tr["id"]])
+            state = next(t for t in payload.tracks if t.id == tr['id'])
+            if 'clips' in state.model_fields_set and state.clips is None:
+                tr.pop('clips', None)  # Undo can return to legacy full-source playback.
+                tr.pop('timeline_duration', None)
 
     data["updated_at"] = time.time()
     save_project_json(project_id, data)

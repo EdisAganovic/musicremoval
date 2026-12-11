@@ -2,6 +2,7 @@ import React from "react";
 import { Search, SlidersHorizontal, Layers } from "lucide-react";
 import { StudioLayoutControls } from "./StudioLayoutControls";
 import { TimelineZoomControls } from "./TimelineZoomControls";
+import { KeyboardShortcuts } from "./KeyboardShortcuts";
 import { useLanguage } from "../../../i18n/LanguageContext";
 
 export const StudioToolbar = ({
@@ -84,6 +85,7 @@ export const StudioToolbar = ({
         )}
         {activeProject && <TimelineZoomControls zoomLevel={zoomLevel} setZoomLevel={setZoomLevel} onFit={onFitTimeline} />}
         <div className="studio-view-controls">
+          <KeyboardShortcuts />
           <button
             aria-expanded={showLayoutControls}
             aria-controls="studio-layout-controls"

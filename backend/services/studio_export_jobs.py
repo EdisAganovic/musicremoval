@@ -14,6 +14,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from services.audio_asset_lock import audio_asset_lock
+from services.audio_clip_schema import AudioClip
 
 
 class CutOverlay(BaseModel):
@@ -43,6 +44,8 @@ class TrackOverlay(BaseModel):
     muted: bool = False
     solo: bool = False
     cuts: list[CutOverlay] | None = None
+    clips: list[AudioClip] | None = None
+    timeline_duration: float | None = Field(default=None, ge=0)
 
 
 class ExportJobCreate(BaseModel):
@@ -166,7 +169,16 @@ class StudioExportManager:
                         track = known[overlay.id]
                         settings = overlay.model_dump(exclude_none=True)
                         track.update({key: value for key, value in settings.items() if key != "id"})
+                        if 'clips' in overlay.model_fields_set and overlay.clips is None:
+                            track.pop('clips', None)
+                            track.pop('timeline_duration', None)
                         selected.append(track)
+                    source_ids = {c['source_track_id'] for track in selected for c in track.get('clips') or []}
+                    if not source_ids.issubset(known):
+                        raise HTTPException(400, "A clip audio source no longer exists")
+                    selected_ids = {track['id'] for track in selected}
+                    selected.extend({**known[source_id], 'muted': True, 'solo': False, 'clips': [], 'cuts': []}
+                                    for source_id in sorted(source_ids - selected_ids))
                     project["tracks"] = selected
                 tracks = project.get("tracks", [])
                 solo = any(track.get("solo") for track in tracks)

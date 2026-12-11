@@ -4,6 +4,8 @@ Handles project persistence, separation passes, NumPy Hann-fade mixing, and vide
 """
 import json
 import os
+from pathlib import Path
+import re
 import shutil
 import time
 import uuid
@@ -21,7 +23,13 @@ os.makedirs(PROJECTS_DIR, exist_ok=True)
 
 
 def get_project_dir(project_id: str) -> str:
-    return os.path.join(PROJECTS_DIR, project_id)
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", project_id):
+        raise HTTPException(status_code=400, detail="Invalid project ID")
+    root = Path(PROJECTS_DIR).resolve()
+    directory = (root / project_id).resolve()
+    if directory.parent != root:
+        raise HTTPException(status_code=400, detail="Invalid project directory")
+    return str(directory)
 
 
 def get_project_json_path(project_id: str) -> str:
@@ -424,13 +432,19 @@ def render_project_mixdown(
     TARGET_SR = 44100
     max_len = 0
     loaded_audio = []
+    clip_source_cache = {}
 
     for t in active_tracks:
         check()
-        path = t["file_path"]
-        if not os.path.exists(path):
-            continue
-        audio_np, sr = sf.read(path, dtype="float32")
+        if isinstance(t.get("clips"), list):
+            from services.clip_render import render_clips
+            audio_np = render_clips(t, tracks, TARGET_SR, check, clip_source_cache)
+            sr = TARGET_SR
+        else:
+            path = t["file_path"]
+            if not os.path.exists(path):
+                continue
+            audio_np, sr = sf.read(path, dtype="float32")
         if sr != TARGET_SR:
             import resampy
 

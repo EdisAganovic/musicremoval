@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link2, Link2Off, Play, Repeat, Square, VolumeX } from "lucide-react";
+import { Link2, Link2Off, Play, Repeat, Square, VolumeX, Trash2 } from "lucide-react";
 import { useLanguage } from "../../../i18n/LanguageContext";
 
 // Number box that keeps what you type until you press Enter or leave the field.
@@ -45,6 +45,7 @@ export function SelectionInspector({
   selection,
   projectDuration,
   setSelectionRange,
+  deleteSelection,
   fadeOutMs,
   fadeInMs,
   setFadeOutMs,
@@ -83,6 +84,15 @@ export function SelectionInspector({
     <div className="studio-inspector" role="group" aria-label={t("st.inspector.aria")}>
       <div className="studio-inspector-group">
         <span className="studio-inspector-title">{t("st.inspector.selection")}</span>
+        <button
+          type="button"
+          disabled={!selection || len < 0.05}
+          onClick={deleteSelection}
+          className={`${btn} border-rose-500/50 text-rose-300 hover:bg-rose-500/15`}
+          title={t("st.inspector.deleteSelectionTitle")}
+        >
+          <Trash2 className="h-3.5 w-3.5" /> {t("st.inspector.deleteSelection")}
+        </button>
         {selection ? (
           <>
             <span className="max-w-[140px] truncate rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-amber-300" title={track?.name}>

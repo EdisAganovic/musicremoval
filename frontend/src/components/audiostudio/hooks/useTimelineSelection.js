@@ -11,6 +11,9 @@ export function useTimelineSelection({
   updateProjectTracks,
   syncWebAudioGains,
   showNotification,
+  editDeleteRange,
+  splitAt,
+  editTrackIds,
 }) {
   const [selectedCut, setSelectedCut] = useState(null);
   const [dragSelection, setDragSelection] = useState(null);
@@ -77,7 +80,7 @@ export function useTimelineSelection({
     };
 
     const updatedTracks = activeProject.tracks.map((t) => {
-      if (t.id !== target.trackId) return t;
+      if (!(editTrackIds?.(target.trackId) || [target.trackId]).includes(t.id)) return t;
       return { ...t, cuts: [...(t.cuts || []), newCut] };
     });
 
@@ -93,6 +96,7 @@ export function useTimelineSelection({
     updateProjectTracks,
     syncWebAudioGains,
     showNotification,
+    editTrackIds,
   ]);
 
   // Silence the same time range on several tracks at once (quick silence, "selection on all tracks")
@@ -140,13 +144,18 @@ export function useTimelineSelection({
 
   const applyDeleteCut = useCallback(
     (trackId, start, end) => {
+      if (editDeleteRange) return editDeleteRange(trackId, start, end);
+      const total = getProjectDuration();
+      [start, end] = [Math.max(0, Math.min(start, end)), Math.min(total, Math.max(start, end))];
+      if (!Number.isFinite(start) || !Number.isFinite(end)) return;
+      if (!activeProject?.tracks.some((track) => track.id === trackId)) return;
       if (!activeProject || end - start < 0.05) return;
       const newCut = {
         id: `cut_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         start,
         end,
-        fade_in_ms: fadeInDurationMs,
-        fade_out_ms: fadeOutDurationMs,
+        fade_in_ms: 0,
+        fade_out_ms: 0,
         cut_type: "delete",
         deleted: true,
       };
@@ -160,14 +169,15 @@ export function useTimelineSelection({
       syncWebAudioGains(updatedTracks);
       showNotification(`✂️ Removed segment (${(end - start).toFixed(2)}s) — silenced, timeline length unchanged`);
       setDragSelection(null);
+      setSelectedCut({ trackId, cutId: newCut.id });
     },
     [
       activeProject,
-      fadeInDurationMs,
-      fadeOutDurationMs,
+      getProjectDuration,
       updateProjectTracks,
       syncWebAudioGains,
       showNotification,
+      editDeleteRange,
     ]
   );
 
@@ -195,6 +205,7 @@ export function useTimelineSelection({
 
   const handleTrackMouseDown = useCallback(
     (e, trackId) => {
+      if (e.button !== 0) return;
       if (
         e.target.closest(".group\\/cut") ||
         e.target.closest("button") ||
@@ -206,6 +217,7 @@ export function useTimelineSelection({
       const projDur = getProjectDuration();
       const clickX = e.clientX - rect.left;
       const startTime = snapToGrid((clickX / rect.width) * projDur, snapGrid);
+      setSelectedCut(null);
 
 
       // Track the drag in a local variable so mouse-up can decide without
@@ -226,16 +238,19 @@ export function useTimelineSelection({
       const onMouseUp = () => {
         if (Math.abs(selection.end - selection.start) < 0.05) {
           setDragSelection(null);
-          seekTo(selection.start, activeProject?.tracks);
+          if (activeTool === "cut" && splitAt) splitAt(trackId, selection.start);
+          else seekTo(selection.start, activeProject?.tracks);
         } else if (activeTool === "silence") {
           // Silence tool: releasing the drag silences that part right away
           applySilenceCut(selection);
+        } else if (activeTool === "cut") {
+          applyDeleteCut(trackId, selection.start, selection.end);
         }
       };
 
       trackDrag(onMouseMove, onMouseUp);
     },
-    [activeTool, applySilenceCut, snapGrid, getProjectDuration, seekTo, activeProject, trackDrag]
+    [activeTool, applySilenceCut, applyDeleteCut, splitAt, snapGrid, getProjectDuration, seekTo, activeProject, trackDrag]
   );
 
   const handleSelectionFadeHandleMouseDown = useCallback(
@@ -363,6 +378,7 @@ export function useTimelineSelection({
 
   const handleCutResizeMouseDown = useCallback(
     (e, trackId, cutId, handleType) => {
+      if (e.button !== 0) return;
       e.stopPropagation();
       e.preventDefault();
       const track = activeProject?.tracks?.find((t) => t.id === trackId);
@@ -376,22 +392,27 @@ export function useTimelineSelection({
       const projDur = getProjectDuration();
 
       let workingTracks = activeProject.tracks;
+      const isDeleted = cut.deleted || cut.cut_type === "delete";
+      let changed = false;
 
       const onMouseMove = (moveEvent) => {
         const mouseX = moveEvent.clientX - rect.left;
-        const mouseTime = snapToGrid(
+        const mouseTime = Math.max(0, Math.min(projDur, snapToGrid(
           Math.max(0, Math.min(projDur, (mouseX / rect.width) * projDur)),
           snapGrid
-        );
+        )));
+
+        // Keep the opposite edge anchored to the original cut, including when
+        // the pointer crosses it and then comes back before mouse release.
+        const minimum = isDeleted ? 0 : 0.05;
+        const newStart = handleType === "start" ? Math.min(mouseTime, cut.end - minimum) : cut.start;
+        const newEnd = handleType === "end" ? Math.max(mouseTime, cut.start + minimum) : cut.end;
+        changed = newStart !== cut.start || newEnd !== cut.end;
 
         workingTracks = workingTracks.map((t) => {
           if (t.id !== trackId) return t;
           const newCuts = (t.cuts || []).map((c) => {
             if (c.id !== cutId) return c;
-            let newStart = c.start;
-            let newEnd = c.end;
-            if (handleType === "start") newStart = Math.min(mouseTime, c.end - 0.05);
-            else newEnd = Math.max(mouseTime, c.start + 0.05);
             return { ...c, start: newStart, end: newEnd };
           });
           return { ...t, cuts: newCuts };
@@ -401,13 +422,21 @@ export function useTimelineSelection({
       };
 
       const onMouseUp = () => {
+        if (!changed) return;
+        const resized = workingTracks.find((t) => t.id === trackId)?.cuts.find((c) => c.id === cutId);
+        if (isDeleted && resized && resized.end - resized.start < 0.001) {
+          workingTracks = workingTracks.map((t) => t.id === trackId
+            ? { ...t, cuts: t.cuts.filter((c) => c.id !== cutId) } : t);
+          setSelectedCut(null);
+          showNotification("↶ Restored audio region");
+        }
         updateProjectTracks(workingTracks);
         syncWebAudioGains(workingTracks);
       };
 
       trackDrag(onMouseMove, onMouseUp);
     },
-    [activeProject, getProjectDuration, snapGrid, updateProjectTracks, syncWebAudioGains, setActiveProject, trackDrag]
+    [activeProject, getProjectDuration, snapGrid, updateProjectTracks, syncWebAudioGains, setActiveProject, trackDrag, showNotification]
   );
 
   return {
