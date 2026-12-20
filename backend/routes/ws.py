@@ -31,7 +31,8 @@ def _build_state_slices() -> dict:
         if isinstance(task_data, dict):
             tasks_snapshot[tid] = dict(task_data)
 
-    queue_snapshot = list(state.download_queue)
+    from services.queue_service import queue_view
+    queue_snapshot = queue_view(list(state.download_queue))
 
     return {
         "notifications": {

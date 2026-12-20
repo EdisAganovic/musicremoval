@@ -130,13 +130,16 @@ def check_and_update_ytdlp(force=False):
         import shutil
         has_uv = shutil.which("uv") is not None
         
+        # yt-dlp-ejs holds the YouTube challenge solver scripts; it must move in step with yt-dlp,
+        # or YouTube offers only thumbnails ("Requested format is not available").
+        packages = ["yt-dlp", "yt-dlp-ejs"]
         if has_uv:
-            update_cmd = ["uv", "pip", "install", "--upgrade", "yt-dlp"]
+            update_cmd = ["uv", "pip", "install", "--python", sys.executable, "--upgrade", *packages]
         else:
-            update_cmd = [sys.executable, "-m", "pip", "install", "--upgrade", "yt-dlp"]
+            update_cmd = [sys.executable, "-m", "pip", "install", "--upgrade", *packages]
             
         # Use a timeout for the update to prevent hanging
-        result = tracked_run(update_cmd, check=True, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30)
+        result = tracked_run(update_cmd, check=True, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60)
         _last_ytdlp_update_check = now
         _write_check_stamp(now)
         

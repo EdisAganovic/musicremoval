@@ -296,6 +296,19 @@ def load_queue():
         loaded = get_store().get_kv("download_queue", [], QUEUE_FILE)
         download_queue.clear()
         if isinstance(loaded, list):
+            # Nothing can be downloading while the queue loads: an item saved as "downloading"
+            # was cut off by a restart, so it goes back to pending (partial files resume).
+            for item in loaded:
+                if isinstance(item, dict) and item.get("status") == "downloading":
+                    item["status"] = "pending"
+                    item["task_id"] = None
+            # Done items older than a week leave the list on their own (files stay on disk)
+            week_ago = time.time() - 7 * 24 * 3600
+            loaded = [
+                item for item in loaded
+                if not (isinstance(item, dict) and item.get("status") == "completed"
+                        and (item.get("finished_at") or item.get("added_at") or time.time()) < week_ago)
+            ]
             download_queue.extend(loaded)
 
 

@@ -18,7 +18,7 @@ from config import (
     log_console, download_queue, save_queue, get_full_library
 )
 from utils.helpers import format_duration
-from services.download_helpers import build_outtmpl, parse_section, is_permanent_error, friendly_error
+from services.download_helpers import parse_max_height, parse_separation_model, build_outtmpl, parse_section, is_permanent_error, friendly_error
 
 
 def run_yt_dlp(
@@ -40,6 +40,10 @@ def run_yt_dlp(
         "status": "processing",
         "progress": 5,
         "current_step": "Fetching video info...",
+        # stage: fetching → downloading → merging → separating → finalizing → done (shown in the queue)
+        "stage": "fetching",
+        "stage_progress": None,
+        "separation_model": parse_separation_model(options) if auto_separate else None,
         "result_files": [],
         "url": url,
         "type": "download"
@@ -114,6 +118,8 @@ def run_yt_dlp(
                 progress_state["current_step"] = f"Downloading... {progress:.1f}%"
                 tasks[task_id]["progress"] = scaled_progress
                 tasks[task_id]["current_step"] = progress_state["current_step"]
+                tasks[task_id]["stage"] = "downloading"
+                tasks[task_id]["stage_progress"] = round(progress, 1)
                 tasks[task_id]["download_info"] = {
                     "speed": speed_str,
                     "eta": eta_str,
@@ -135,6 +141,8 @@ def run_yt_dlp(
             progress_state["current_step"] = "Processing file..."
             tasks[task_id]["progress"] = 90
             tasks[task_id]["current_step"] = progress_state["current_step"]
+            tasks[task_id]["stage"] = "merging"
+            tasks[task_id]["stage_progress"] = None
             log_console("Download finished, processing...", "info")
 
     class YTDLPLogger:
@@ -172,7 +180,7 @@ def run_yt_dlp(
         ffmpeg_dir = os.path.dirname(FFMPEG_EXE) if os.path.exists(FFMPEG_EXE) else None
 
         opts = {
-            'outtmpl': custom_outtmpl or build_outtmpl(output_dir, options.get('name_template'), section),
+            'outtmpl': custom_outtmpl or build_outtmpl(output_dir, options.get('name_template'), section, options.get('track')),
             'progress_hooks': [progress_hook],
             'logger': YTDLPLogger(),
             'quiet': False,
@@ -221,8 +229,15 @@ def run_yt_dlp(
                     pps.append({'key': 'EmbedThumbnail'})
             opts['postprocessors'] = pps
         else:
+            max_height = parse_max_height(options)
             if format_id:
                 opts['format'] = f"{format_id}+bestaudio[ext=m4a]/{format_id}+bestaudio/best"
+            elif max_height:
+                # Playlists cannot pick a stream per video, so cap the resolution instead
+                h = f"[height<={max_height}]"
+                opts['format'] = (
+                    f"bestvideo{h}[vcodec^=avc1]+bestaudio[ext=m4a]/bestvideo{h}+bestaudio/best{h}/best"
+                )
             else:
                 # H.264 video with AAC audio when available: it joins into an MP4 without re-encoding
                 opts['format'] = 'bestvideo[vcodec^=avc1]+bestaudio[ext=m4a]/bestvideo+bestaudio/best'
@@ -345,15 +360,19 @@ def run_yt_dlp(
                 filename = actual_filename
                 tasks[task_id]["progress"] = 95
                 tasks[task_id]["current_step"] = "Extracting metadata..."
+                tasks[task_id]["stage"] = "finalizing"
+                tasks[task_id]["stage_progress"] = None
 
                 # Extract actual file metadata using ffprobe
                 from modules.module_ffmpeg import get_file_metadata
                 file_metadata = get_file_metadata(filename)
 
                 tasks[task_id]["result_files"] = [filename]
+                tasks[task_id]["downloaded_file"] = filename
                 tasks[task_id]["status"] = "completed"
                 tasks[task_id]["progress"] = 100
                 tasks[task_id]["current_step"] = "Download complete"
+                tasks[task_id]["stage"] = "done"
                 tasks[task_id]["metadata"] = file_metadata
                 tasks[task_id]["source_url"] = source_url
                 tasks[task_id]["download_info"] = {
@@ -376,7 +395,7 @@ def run_yt_dlp(
                     "metadata": file_metadata,
                     "status": "completed",
                     "format": format_type,
-                    "model": "both" if auto_separate else None
+                    "model": parse_separation_model(options) if auto_separate else None
                 }
                 save_to_library(library_entry)
                 get_full_library()
@@ -389,99 +408,33 @@ def run_yt_dlp(
                         {"task_id": task_id, "file": filename}
                     )
                 else:
-                    # Auto-separate if requested
-                    log_console(f"Starting auto-separation for {filename}", "info")
-                    tasks[task_id]["status"] = "processing"
-                    tasks[task_id]["current_step"] = "Starting vocal separation..."
-                    tasks[task_id]["progress"] = 50
+                    # Hand the file to the Separation queue, so the download queue moves on right away
+                    from services.download_helpers import separation_kwargs
                     from services.persistence import save_tasks_sync
-                    save_tasks_sync()
-
-                    from modules.module_processor import process_file
-                    from modules.module_ffmpeg import download_ffmpeg
-
-                    if not download_ffmpeg():
-                        log_console("FFmpeg not available, skipping auto-separation", "warning")
-                        tasks[task_id]["current_step"] = "Download complete (FFmpeg not available for separation)"
-                        tasks[task_id]["status"] = "completed"
-                        tasks[task_id]["progress"] = 100
-                        save_tasks_sync()
+                    try:
+                        from routes.separation import _create_separation_task
+                        sep = separation_kwargs(options)
+                        base = os.path.basename(filename)
+                        sep_task_id, _ = _create_separation_task(
+                            None, filename, base,
+                            {"filename": base, "is_video": format_type != 'audio', "resolution": sep["resolution"]},
+                            sep.pop("model"), sep.pop("skip_video_encoding"), "Queued from the downloader",
+                            **sep,
+                        )
+                        tasks[task_id]["separation_task_id"] = sep_task_id
+                        tasks[task_id]["current_step"] = "Sent to the Separation queue"
+                        log_console(f"Queued separation ({parse_separation_model(options)}) for {base}", "info")
                         add_notification(
-                            "warning",
-                            "Download Complete (Separation Skipped)",
-                            f"{info.get('title', 'Unknown')} downloaded, but FFmpeg is not available.",
-                            {"task_id": task_id, "file": filename}
+                            "success",
+                            "Download Complete",
+                            f"{info.get('title', 'Unknown')} downloaded and queued for separation",
+                            {"task_id": task_id, "file": filename, "separation_task_id": sep_task_id}
                         )
-                    else:
-                        def on_sep_progress(step, progress):
-                            if task_id in tasks:
-                                # Map separation progress (0-100) to overall task progress (50-100)
-                                overall_progress = 50 + int(progress * 0.5)
-                                tasks[task_id]["current_step"] = f"Separating: {step}"
-                                tasks[task_id]["progress"] = overall_progress
-                                if int(overall_progress) % 10 == 0:
-                                    save_tasks_sync()
-
-                        success_result, phase_timings, instrumental_path = process_file(
-                            filename,
-                            keep_temp=False,
-                            progress_callback=on_sep_progress,
-                            model="both"
-                        )
-
-                        if success_result:
-                            log_console(f"Auto-separation completed for {filename}", "success")
-                            tasks[task_id]["status"] = "completed"
-                            tasks[task_id]["progress"] = 100
-                            tasks[task_id]["current_step"] = "Separation complete"
-                            tasks[task_id]["timings"] = phase_timings
-
-                            # Discover generated separated files in nomusic/ folder
-                            from core.constants import NOMUSIC_DIR
-                            output_dir = NOMUSIC_DIR
-                            raw_name = os.path.basename(filename)
-                            clean_name_base = os.path.splitext(raw_name)[0]
-
-                            result_files = []
-                            if os.path.exists(output_dir):
-                                for f in os.listdir(output_dir):
-                                    if clean_name_base in f and f != raw_name:
-                                        result_files.append(os.path.join(output_dir, f))
-
-                            if not result_files and isinstance(success_result, str):
-                                result_files = [success_result]
-
-                            tasks[task_id]["result_files"] = result_files
-                            if instrumental_path:
-                                tasks[task_id]["instrumental_file"] = instrumental_path
-
-                            # Update library entry with separated outputs
-                            library_entry["result_files"] = result_files
-                            if result_files:
-                                from config import get_file_metadata_cached
-                                library_entry["metadata"] = get_file_metadata_cached(result_files[0])
-                            save_to_library(library_entry)
-                            get_full_library()
-
-                            add_notification(
-                                "success",
-                                "Auto-Separation Complete",
-                                f"{info.get('title', 'Unknown')} vocals separated successfully",
-                                {"task_id": task_id, "files": result_files}
-                            )
-                            save_tasks_sync()
-                        else:
-                            log_console(f"Auto-separation failed for {filename}", "error")
-                            tasks[task_id]["current_step"] = "Separation failed (download succeeded)"
-                            tasks[task_id]["status"] = "completed"
-                            tasks[task_id]["progress"] = 100
-                            save_tasks_sync()
-                            add_notification(
-                                "error",
-                                "Auto-Separation Failed",
-                                f"Download finished, but separation encountered an error for {info.get('title', 'Unknown')}",
-                                {"task_id": task_id, "file": filename}
-                            )
+                    except Exception as sep_err:
+                        log_console(f"Could not queue separation for {filename}: {sep_err}", "error")
+                        tasks[task_id]["current_step"] = "Downloaded, but separation could not be queued"
+                        tasks[task_id]["separation_error"] = str(sep_err)
+                    save_tasks_sync()
             else:
                 tasks[task_id]["status"] = "failed"
                 tasks[task_id]["current_step"] = "Download failed - file not found"

@@ -3,7 +3,43 @@ import { translate } from "../../i18n";
 
 const KEY = "downloader.options.v1";
 
-const DEFAULTS = { audioFormat: "mp3", embed: true, nameMode: "default", nameCustom: "{title}" };
+const DEFAULTS = { audioFormat: "mp3", embed: true, nameMode: "default", nameCustom: "{title}", maxHeight: "1080", separationModel: "both", separationPreset: "", numberTracks: true };
+
+// Resolution caps for playlists, where one stream cannot be picked per video ("" = best available)
+// Models the downloader can hand a finished file to (same ids as the Separation tab)
+export const SEPARATION_MODELS = [
+  { id: "both", label: "Spleeter + Demucs" },
+  { id: "roformer", label: "Roformer BGM" },
+  { id: "tiger", label: "TIGER-DnR" },
+  { id: "demucs", label: "Demucs" },
+  { id: "spleeter", label: "Spleeter" },
+];
+
+// Presets saved in the Separation tab ("separation-presets-v1")
+export const readSeparationPresets = () => {
+  try {
+    const list = JSON.parse(localStorage.getItem("separation-presets-v1"));
+    return Array.isArray(list) ? list.filter((p) => p && p.name && p.settings) : [];
+  } catch {
+    return [];
+  }
+};
+
+// A preset's settings in the shape the backend's Separation queue takes
+export const presetToApi = (settings = {}) => {
+  const out = {};
+  if (settings.roformerModel) out.roformer_model = settings.roformerModel;
+  if (settings.tigerTarget) out.tiger_target = settings.tigerTarget;
+  if (settings.tigerOverlap !== undefined) out.tiger_overlap = settings.tigerOverlap;
+  if (settings.skipDockerImage !== undefined) out.skip_docker_image = settings.skipDockerImage;
+  if (settings.skipVideoEncoding !== undefined) out.skip_video_encoding = settings.skipVideoEncoding;
+  if (settings.removeSilence !== undefined) out.remove_silence = settings.removeSilence;
+  if (settings.superKeyframe !== undefined) out.super_keyframe = settings.superKeyframe;
+  if (settings.resolution) out.resolution = settings.resolution;
+  return out;
+};
+
+export const MAX_HEIGHT_CHOICES = ["", "2160", "1440", "1080", "720", "480", "360"];
 
 const loadOptions = () => {
   try {
@@ -20,8 +56,8 @@ export const useDownloadOptions = () => {
     setOptsState((prev) => {
       const next = { ...prev, ...patch };
       try {
-        const { audioFormat, embed, nameMode, nameCustom } = next;
-        localStorage.setItem(KEY, JSON.stringify({ audioFormat, embed, nameMode, nameCustom }));
+        const { audioFormat, embed, nameMode, nameCustom, maxHeight, separationModel, separationPreset, numberTracks } = next;
+        localStorage.setItem(KEY, JSON.stringify({ audioFormat, embed, nameMode, nameCustom, maxHeight, separationModel, separationPreset, numberTracks }));
       } catch {
         /* storage unavailable */
       }
@@ -73,7 +109,12 @@ export const NAME_PRESETS = {
 // What goes to the backend as "options"
 export const toApiOptions = (opts, format, duration) => {
   const clip = clipRange(opts, duration);
-  const out = { embed: opts.embed };
+  const out = { embed: opts.embed, separation_model: opts.separationModel || "both" };
+  const preset = opts.separationPreset && readSeparationPresets().find((p) => p.name === opts.separationPreset);
+  if (preset) {
+    out.separation_model = preset.settings.model || out.separation_model;
+    out.separation = presetToApi(preset.settings);
+  }
   if (format === "audio") out.audio_format = opts.audioFormat;
   const template = opts.nameMode === "custom" ? opts.nameCustom : NAME_PRESETS[opts.nameMode];
   if (template) out.name_template = template;

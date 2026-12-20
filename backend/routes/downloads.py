@@ -23,7 +23,7 @@ from models import (
 )
 from utils.helpers import format_duration
 from utils.validation import is_youtube_url
-from services.download_helpers import find_existing, parse_section
+from services.download_helpers import find_existing, parse_section, same_version, friendly_error
 
 def normalize_youtube_url(url: str) -> str:
     """Normalizes youtube.com and youtu.be URLs, removing tracking/search parameters."""
@@ -96,6 +96,36 @@ async def update_random_delay_setting(payload: dict):
     return {"status": "success", "enabled": state.random_delay_enabled}
 
 
+@router.get("/settings/download-concurrency")
+async def get_download_concurrency_setting():
+    """How many queue items download at the same time (1-3)."""
+    from services.queue_service import get_download_concurrency
+    return {"value": get_download_concurrency()}
+
+
+@router.post("/settings/download-concurrency")
+async def update_download_concurrency_setting(payload: dict):
+    from services.queue_service import set_download_concurrency
+    return {"status": "success", "value": set_download_concurrency(payload.get("value", 1))}
+
+
+@router.get("/download/disk")
+async def download_disk_space():
+    """Free space where downloads are saved, to warn before big batches."""
+    import shutil
+    from core.constants import DOWNLOAD_DIR
+    os.makedirs(DOWNLOAD_DIR, exist_ok=True)
+    usage = shutil.disk_usage(DOWNLOAD_DIR)
+    return {"free": usage.free, "total": usage.total}
+
+
+@router.get("/cookies/status")
+async def cookies_status():
+    """Is data/cookies.txt there, and are its YouTube sign-in cookies still valid?"""
+    from services.download_helpers import cookie_status
+    return cookie_status(os.path.join("data", "cookies.txt"))
+
+
 @router.get("/ytdlp-version")
 async def get_ytdlp_version():
     """Report the installed yt-dlp version (and the one loaded in this process, if different)."""
@@ -114,8 +144,15 @@ async def get_ytdlp_version():
     return {
         "version": installed or loaded,
         "loaded_version": loaded,
-        "restart_needed": bool(installed and loaded and installed != loaded),
+        "restart_needed": bool(installed and loaded and not same_version(installed, loaded)),
     }
+
+
+@router.get("/download/folder")
+async def get_download_folder():
+    """Where downloads are saved, so the UI can show it next to the subfolder field."""
+    from core.constants import DOWNLOAD_DIR
+    return {"path": os.path.abspath(DOWNLOAD_DIR)}
 
 
 @router.get("/status/{task_id}")
@@ -229,7 +266,7 @@ async def get_yt_formats(payload: dict, request: Request):
                         entries = info.get('entries', []) if info.get('_type') in ['playlist', 'multi_video'] else [info]
                         entries = list(entries)
 
-                        for entry in entries:
+                        for position, entry in enumerate(entries, start=1):
                             if entry:
                                 title = entry.get('title', 'Unknown')
                                 if not title or title.lower() in ['[private video]', '[deleted video]', 'private video', 'deleted video']:
@@ -246,6 +283,8 @@ async def get_yt_formats(payload: dict, request: Request):
                                     "title": title,
                                     "thumbnail": thumb,
                                     "duration": format_duration(entry.get('duration', 0)),
+                                    "duration_seconds": entry.get('duration') or 0,
+                                    "index": position,
                                     "url": entry.get('url', f"https://www.youtube.com/watch?v={entry.get('id', '')}")
                                 })
 
@@ -405,7 +444,7 @@ async def get_yt_formats(payload: dict, request: Request):
             "is_youtube": yt_url,
         }
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=friendly_error(str(e)))
 
 
 
@@ -514,23 +553,28 @@ async def cancel_download(payload: DownloadCancelRequest):
 # ============== Queue Routes ==============
 
 @router.post("/queue/stop")
-async def stop_queue():
-    """Stop queue processing and remove all pending (unstarted) items."""
-    # Set the flag so queue_service loop exits
+async def stop_queue(request: Request):
+    """Pause the queue: the item in progress finishes, waiting items stay in line.
+
+    Send {"clear_pending": true} (used by "Cancel all") to also drop the waiting items.
+    """
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = {}
+    clear_pending = bool((payload or {}).get("clear_pending"))
+
+    # Set the flag so queue_service loop exits after the current item
     state.queue_processing = False
 
-    # Remove pending items from the queue
     removed = 0
-    items_to_keep = []
-    for item in download_queue:
-        if item.get("status") == "pending":
-            removed += 1
-        else:
-            items_to_keep.append(item)
-    download_queue[:] = items_to_keep  # Mutate in-place to keep reference
-    if removed > 0:
-        save_queue()
-    return {"status": "stopped", "removed_items": removed}
+    if clear_pending:
+        before = len(download_queue)
+        download_queue[:] = [item for item in download_queue if item.get("status") != "pending"]
+        removed = before - len(download_queue)
+        if removed:
+            save_queue()
+    return {"status": "stopped", "removed_items": removed, "paused": not clear_pending}
 
 
 @router.post("/queue/add")
@@ -596,6 +640,9 @@ async def add_to_queue_batch(background_tasks: BackgroundTasks, payload: QueueBa
                 continue
         if url:
             seen.add(url)
+            options = dict(payload.options or {})
+            if payload.number_tracks and video.get("index"):
+                options["track"] = video.get("index")
             queue_item = {
                 "queue_id": str(uuid.uuid4()),
                 "url": url,
@@ -603,7 +650,8 @@ async def add_to_queue_batch(background_tasks: BackgroundTasks, payload: QueueBa
                 "format_id": payload.format_id,
                 "auto_separate": payload.auto_separate,
                 "subfolder": payload.subfolder,
-                "options": payload.options,
+                "group": payload.group,
+                "options": options,
                 "status": "pending",
                 "task_id": None,
                 "added_at": time.time(),
@@ -633,7 +681,8 @@ async def add_to_queue_batch(background_tasks: BackgroundTasks, payload: QueueBa
 @router.get("/queue")
 async def get_queue():
     """Get current download queue."""
-    return {"queue": download_queue, "processing": state.queue_processing}
+    from services.queue_service import queue_view
+    return {"queue": queue_view(download_queue), "processing": state.queue_processing}
 
 
 @router.post("/queue/remove")
@@ -646,6 +695,28 @@ async def remove_from_queue(payload: QueueActionRequest):
     download_queue[:] = [item for item in download_queue if item.get("queue_id") != payload.queue_id]
     save_queue()
     return {"status": "removed", "queue": download_queue}
+
+
+@router.post("/queue/retry")
+async def retry_queue(payload: QueueActionRequest):
+    """Put a failed (or cancelled) item back to pending, or all of them when no queue_id is given."""
+    retried = 0
+    for item in download_queue:
+        if item.get("status") not in ("failed", "cancelled"):
+            continue
+        if payload.queue_id and item.get("queue_id") != payload.queue_id:
+            continue
+        item["status"] = "pending"
+        item["task_id"] = None
+        item["attempts"] = item.get("attempts", 1) + 1
+        item.pop("error", None)
+        retried += 1
+    save_queue()
+    if retried:
+        if state.queue_processing and not any(i.get("status") == "downloading" for i in download_queue):
+            state.queue_processing = False
+        asyncio.create_task(process_queue())
+    return {"status": "retried", "retried": retried}
 
 
 @router.post("/queue/clear")

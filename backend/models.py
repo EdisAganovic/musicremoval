@@ -67,13 +67,15 @@ class QueueAddRequest(BaseModel):
 
 
 class QueueBatchRequest(BaseModel):
-    videos: List[Dict[str, str]]
+    videos: List[Dict[str, Any]]
     format: str = "audio"
     format_id: Optional[str] = None
     subtitles: Optional[str] = None
     auto_separate: bool = False
     subfolder: Optional[str] = None
     options: Optional[Dict[str, Any]] = None
+    group: Optional[str] = None  # playlist name, so the queue can group its videos
+    number_tracks: bool = False  # start file names with the playlist position
 
 
 class QueueActionRequest(BaseModel):

@@ -59,7 +59,9 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'react-hot-toast';
 
 import { BatchPanel, DownloadOptions, SupportedSites } from './downloader/DownloadOptions.jsx';
-import { useDownloadOptions, toApiOptions, describeVideo, formatClock, clipRange, extractLinks } from './downloader/downloadOptionsLogic.js';
+import QueuePanel from './downloader/QueuePanel.jsx';
+import PlaylistPicker from './downloader/PlaylistPicker.jsx';
+import { useDownloadOptions, toApiOptions, MAX_HEIGHT_CHOICES, SEPARATION_MODELS, readSeparationPresets, describeVideo, formatClock, clipRange, extractLinks } from './downloader/downloadOptionsLogic.js';
 import { useLanguage } from '../i18n/LanguageContext';
 
 
@@ -95,6 +97,8 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
 
     // Playlist support
     const [isPlaylist, setIsPlaylist] = useState(false);
+    const [downloadFolder, setDownloadFolder] = useState('');
+    const [knownSubfolders, setKnownSubfolders] = useState([]);
     const [playlistVideos, setPlaylistVideos] = useState([]);
     const [selectedPlaylistVideos, setSelectedPlaylistVideos] = useState([]);
     const [subfolder, setSubfolder] = useState('');
@@ -127,7 +131,6 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
     const onSeparateRef = useRef(onSeparate);
     useEffect(() => { onSeparateRef.current = onSeparate; }, [onSeparate]);
     const [showQueue, setShowQueue] = useState(true);
-    const [showV2Queue, setShowV2Queue] = useState(true);
     const [currentTaskId, setCurrentTaskId] = useState(null);
     const [randomDelay, setRandomDelay] = useState(true);
     const [lastCompletedFile, setLastCompletedFile] = useState(null);
@@ -150,8 +153,10 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
     };
 
     // Playlist confirmation modal
-    const [showPlaylistConfirm, setShowPlaylistConfirm] = useState(false);
-    const [playlistConfirmData, setPlaylistConfirmData] = useState(null);
+    const [ownedVideos, setOwnedVideos] = useState({}); // playlist video id -> already in the library
+    const [diskFree, setDiskFree] = useState(null);
+    const [cookieInfo, setCookieInfo] = useState(null);
+    const [sepPresets, setSepPresets] = useState(readSeparationPresets);
 
     // Active downloads tracking
     const [activeDownloads, setActiveDownloads] = useState([]);
@@ -386,23 +391,26 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
         return () => clearInterval(downloadsInterval);
     }, [isActive]);
 
+    // Where files land: the download folder, plus the optional subfolder
+    useEffect(() => {
+        if (!isActive) return;
+        setSepPresets(readSeparationPresets());
+        axios.get(`${BACKEND_URL}/api/cookies/status`).then((res) => setCookieInfo(res.data)).catch(() => {});
+        axios.get(`${BACKEND_URL}/api/download/folder`).then((res) => setDownloadFolder(res.data?.path || '')).catch(() => {});
+        axios.get(`${BACKEND_URL}/api/library/folders`).then((res) => setKnownSubfolders(res.data?.download || [])).catch(() => {});
+    }, [isActive]);
+    const cleanSubfolder = subfolder.replace(/[\\/:*?"<>|]/g, '_').replace(/^@+/, '').replace(/^[\s.]+|[\s.]+$/g, '');
+    const savePath = downloadFolder ? (cleanSubfolder ? `${downloadFolder}${downloadFolder.includes('\\') ? '\\' : '/'}${cleanSubfolder}` : downloadFolder) : '';
+    const handleOpenSaveFolder = () => {
+        axios.post(`${BACKEND_URL}/api/open-folder`, { path: savePath }).catch(() => toast.error(t('dl.openFolderFailed')));
+    };
+
     const handleAddToQueue = async () => {
         if (!url && !isPlaylist) return;
 
-        // For playlists, show confirmation first
+        // Playlists: add the chosen videos straight to the queue
         if (isPlaylist && playlistVideos.length > 0) {
-            const selectedCount = selectedPlaylistVideos.length;
-            if (selectedCount === 0) {
-                setError(t('dl.selectOneVideo'));
-                return;
-            }
-
-            // Show confirmation modal
-            setPlaylistConfirmData({
-                videoCount: selectedCount,
-                totalCount: playlistVideos.length
-            });
-            setShowPlaylistConfirm(true);
+            handleConfirmPlaylistDownload();
             return;
         }
 
@@ -436,9 +444,6 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
             selectedPlaylistVideos.includes(v.id)
         );
         console.log('[Downloader] videosToAdd:', videosToAdd);
-        // Immediately close the confirmation modal so UI updates without delay
-        setShowPlaylistConfirm(false);
-        setPlaylistConfirmData(null);
 
         if (videosToAdd.length === 0) {
             console.error('[Downloader] No videos to add! selectedPlaylistVideos IDs do not match any playlistVideos IDs.');
@@ -450,19 +455,29 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
             const payload = {
                 videos: videosToAdd.map(v => ({
                     url: v.url || `https://www.youtube.com/watch?v=${v.id}`,
-                    title: v.title
+                    title: v.title,
+                    index: v.index
                 })),
+                group: subfolder.trim() || videoInfo?.title || null,
+                number_tracks: dlOptions.numberTracks !== false,
                 format,
-                format_id: format === 'audio' ? null : selectedFormatId,
+                // One stream ID cannot fit every video, so playlists cap the resolution instead
+                format_id: null,
                 auto_separate: autoSeparate,
                 subfolder: subfolder.trim() || null,
-                options: toApiOptions({ ...dlOptions, clipOn: false }, format, 0)
+                options: {
+                    ...toApiOptions({ ...dlOptions, clipOn: false }, format, 0),
+                    ...(format !== 'audio' && dlOptions.maxHeight ? { max_height: Number(dlOptions.maxHeight) } : {})
+                }
             };
             console.log('[Downloader] Posting to /api/queue/add-batch with payload:', JSON.stringify(payload, null, 2));
             const batchRes = await axios.post(`${BACKEND_URL}/api/queue/add-batch`, payload);
             console.log('[Downloader] add-batch response:', batchRes.data);
             if (batchRes.data?.skipped) {
                 toast(t('dl.batchSkippedToast', { count: batchRes.data.skipped }));
+            }
+            if (batchRes.data?.added) {
+                toast.success(t('dl.pl.addedToast', { count: batchRes.data.added }));
             }
 
             // Start queue processing immediately
@@ -479,6 +494,8 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
             setSelectedPlaylistVideos([]);
             setSubfolder('');
             setIsPlaylist(false);
+            setVideoInfo(null);
+            setOwnedVideos({});
             fetchQueue();
         } catch (err) {
             console.error('[Downloader] add-batch failed:', err);
@@ -563,6 +580,21 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
         } catch (err) {
             // Silent fail
         }
+    };
+
+    // Failed or cancelled items go back to pending (one item, or all when no id is given)
+    const handleRetryQueue = async (queueId) => {
+        try {
+            await axios.post(`${BACKEND_URL}/api/queue/retry`, queueId ? { queue_id: queueId } : {});
+            fetchQueue();
+        } catch (err) {
+            toast.error(t('dl.retryFailedToast'));
+        }
+    };
+
+    const handleRemoveManyFromQueue = async (ids) => {
+        await Promise.all(ids.map((id) => axios.post(`${BACKEND_URL}/api/queue/remove`, { queue_id: id }).catch(() => {})));
+        fetchQueue();
     };
 
     const handleClearQueue = async () => {
@@ -663,9 +695,17 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
                     {t('dl.cleanLinkRemoved', { items: cleanNote.filter((k) => ['list', 'index', 'start_radio', 't'].includes(k)).join(', ') })}
                 </span>
             )}
+            {cookieInfo && (
+                <span
+                    className={`ml-auto rounded px-1.5 py-0.5 text-[11px] font-bold ${cookieInfo.state === 'ok' ? 'bg-emerald-500/10 text-emerald-300' : 'bg-amber-500/10 text-amber-300'}`}
+                    title={t(`dl.cookies.hint.${cookieInfo.state}`, { date: cookieInfo.expires ? new Date(cookieInfo.expires * 1000).toLocaleDateString() : '' })}
+                >
+                    {t(`dl.cookies.${cookieInfo.state}`)}
+                </span>
+            )}
             {ytdlpVersion?.version && (
                 <span
-                    className="ml-auto font-mono text-[11px] text-gray-500"
+                    className={`${cookieInfo ? '' : 'ml-auto '}font-mono text-[11px] text-gray-500`}
                     title={ytdlpVersion.restart_needed
                         ? t('dl.ytdlpRestartTitle', { version: ytdlpVersion.version, loaded: ytdlpVersion.loaded_version })
                         : t('dl.ytdlpInstalledTitle')}
@@ -702,7 +742,20 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
                 setIsPlaylist(true);
                 setPlaylistVideos(response.data.videos || []);
                 // Pre-select all videos
-                setSelectedPlaylistVideos(response.data.videos?.map(v => v.id) || []);
+                const plVideos = response.data.videos || [];
+                setSelectedPlaylistVideos(plVideos.map(v => v.id));
+                setOwnedVideos({});
+                axios.post(`${BACKEND_URL}/api/download/check`, { urls: plVideos.map(v => v.url || `https://www.youtube.com/watch?v=${v.id}`) })
+                    .then((res) => {
+                        const found = res.data?.found || {};
+                        const owned = {};
+                        plVideos.forEach((v) => { if (found[v.url || `https://www.youtube.com/watch?v=${v.id}`]) owned[v.id] = true; });
+                        setOwnedVideos(owned);
+                        // Videos already in the library start unticked (the queue would skip them anyway)
+                        setSelectedPlaylistVideos(plVideos.filter((v) => !owned[v.id]).map((v) => v.id));
+                    })
+                    .catch(() => {});
+                axios.get(`${BACKEND_URL}/api/download/disk`).then((res) => setDiskFree(res.data?.free || null)).catch(() => {});
                 // Pre-fill subfolder with sanitized playlist/channel title
                 const rawTitle = response.data.title || 'Playlist';
                 // Strip invalid filename chars AND leading @ (channel handles)
@@ -914,7 +967,7 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
     // Cancel all active downloads AND stop the queue
     const handleCancelAll = async () => {
         try {
-            await axios.post(`${BACKEND_URL}/api/queue/stop`);
+            await axios.post(`${BACKEND_URL}/api/queue/stop`, { clear_pending: true });
             const toCancel = [...activeDownloads];
             for (const dl of toCancel) {
                 try { await axios.post(`${BACKEND_URL}/api/download/cancel`, { task_id: dl.task_id }); } catch (_) { }
@@ -931,7 +984,6 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
     };
 
     const isWorking = isAnalyzing || status === 'processing';
-    const pendingCount = queue.filter(item => item.status === 'pending').length;
 
     const resetForNext = () => {
         setUrl('');
@@ -953,7 +1005,7 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
     const compact = isMany ? batchRows.length > 0 : (!!videoInfo || status === 'processing' || status === 'completed');
 
     return (
-        <div className="mx-auto grid max-w-7xl gap-3 pb-40 xl:h-[calc(100vh-10.5rem)] xl:grid-cols-[minmax(0,1fr)_22rem] xl:pb-0">
+        <div className="mx-auto grid max-w-7xl gap-3 pb-40 xl:h-[calc(100vh-10.5rem)] xl:grid-cols-[minmax(0,1fr)_26rem] xl:pb-0">
             <div className="flex min-w-0 flex-col gap-3 xl:min-h-0 xl:overflow-y-auto xl:pr-1">
             {status === 'completed' && lastCompletedFile && <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/25 bg-emerald-500/10 p-4"><div className="min-w-0"><p className="flex items-center gap-2 font-bold text-white"><CheckCircle className="h-4 w-4 text-emerald-400" />{t('dl.completeTitle')}</p><p className="max-w-md truncate text-xs text-emerald-300" title={lastCompletedFile}>{lastCompletedFile.split(/[\\/]/).pop()}</p></div><div className="flex flex-wrap gap-2"><button onClick={() => playTrack({ url: `${BACKEND_URL}/api/media/stream?path=${encodeURIComponent(lastCompletedFile)}`, title: lastCompletedFile.split(/[\\/]/).pop(), path: lastCompletedFile, type: 'audio', badge: 'DOWNLOAD' })} className="rounded-lg bg-emerald-500 px-3 py-2 text-xs font-black text-dark-950">{t('dl.play')}</button><button onClick={() => onSeparate?.(lastCompletedFile)} className="rounded-lg bg-primary-600 px-3 py-2 text-xs font-bold text-white">{t('dl.openInSeparation')}</button><button onClick={() => { window.location.hash = '#/library'; }} className="rounded-lg border border-white/15 px-3 py-2 text-xs font-bold text-gray-200 hover:bg-white/10">{t('dl.showInLibrary')}</button><button onClick={resetForNext} className="rounded-lg border border-white/15 px-3 py-2 text-xs font-bold text-gray-200 hover:bg-white/10">{t('dl.downloadAnother')}</button></div></div>}
             <section className={`flex flex-col rounded-2xl border border-white/10 bg-dark-900/60 p-3 shadow-xl ${compact ? '' : 'flex-1 min-h-[45vh]'}`}>
@@ -970,22 +1022,23 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
 
             {error && <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200"><AlertCircle className="mr-2 inline h-4 w-4" />{error}</div>}
 
-            {!isMany && <div>
+            {!isMany && (videoInfo || status === 'processing') && <div>
                 <section className="rounded-2xl border border-white/10 bg-dark-900/60 p-4 shadow-xl">
                     <p className="mb-3 text-[10px] font-black uppercase tracking-widest text-gray-500">{t('dl.setupTitle')}</p>
                     <fieldset disabled={isWorking} className="m-0 min-w-0 border-0 p-0 disabled:opacity-60">{videoInfo ? <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-stretch"><div className="flex min-w-0 flex-1 gap-3 rounded-xl bg-dark-800/70 p-3">{videoInfo.thumbnail && <div className="relative h-20 w-36 shrink-0"><img src={videoInfo.thumbnail} alt="" className="h-full w-full rounded-lg object-cover" />{videoInfo.duration_text && <span className="absolute bottom-1 right-1 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[11px] font-bold text-white">{videoInfo.duration_text}</span>}</div>}<div className="min-w-0"><p className="line-clamp-2 text-sm font-bold text-white">{videoInfo.title}</p>{!isPlaylist && videoInfo.duration_text && <p className="mt-1.5 text-sm text-primary-100"><span className="text-gray-500">{t('dl.lengthLabel')}</span><span className="font-mono font-bold">{videoInfo.duration_text}</span></p>}<p className="mt-1.5 text-xs text-gray-500">{isPlaylist ? t('dl.playlistCount', { count: playlistVideos.length }) : (describeVideo({ ...videoInfo, uploader: '', chapter_count: 0, duration_text: '' }, format, dlOptions, availableFormats.find((f) => f.format_id === selectedFormatId)) || t('dl.readyToDownload'))}</p>{!isPlaylist && videoInfo.description && <div className="mt-2"><p className={`whitespace-pre-line break-words text-xs leading-relaxed text-gray-400 ${showDesc ? 'max-h-48 overflow-y-auto' : 'line-clamp-2'}`}>{videoInfo.description}</p><button type="button" onClick={() => setShowDesc((v) => !v)} className="mt-1 text-[11px] font-bold text-gray-400 hover:text-white cursor-pointer">{showDesc ? t('dl.showLess') : t('dl.showDesc')}</button></div>}</div></div><div className="grid shrink-0 grid-cols-2 gap-1 rounded-xl bg-dark-800 p-1 sm:w-52 sm:grid-cols-1"><button onClick={() => setFormat('audio')} className={`rounded-lg px-3 py-2 text-xs font-bold ${format === 'audio' ? 'bg-primary-600 text-white' : 'text-gray-400 hover:text-white'}`}><Music className="mr-1 inline h-4 w-4" />{t('dl.batchAudio')}</button><button onClick={() => setFormat('video')} className={`rounded-lg px-3 py-2 text-xs font-bold ${format === 'video' ? 'bg-primary-600 text-white' : 'text-gray-400 hover:text-white'}`}><Video className="mr-1 inline h-4 w-4" />{t('dl.batchVideo')}</button></div></div> : <div className="mb-4 rounded-xl border border-dashed border-white/10 p-5 text-center text-xs text-gray-500">{t('dl.analyzePrompt')}</div>}
-                    <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto]">{format === 'audio' ? <p className="rounded-lg bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">{t(`dl.audioDesc.${dlOptions.audioFormat}`)}</p> : <select value={selectedFormatId} onChange={(e) => setSelectedFormatId(e.target.value)} className="w-full rounded-lg border border-white/10 bg-dark-800 px-3 py-2 text-xs text-white outline-none">{availableFormats.map((item, index) => <option key={`${item.format_id}-${index}`} value={item.format_id}>{item.label}</option>)}</select>}<label className="flex items-center gap-2 rounded-lg bg-dark-800 px-3 py-2 text-xs text-gray-300"><input type="checkbox" checked={autoSeparate} onChange={(e) => setAutoSeparate(e.target.checked)} className="accent-primary-500" />{t('dl.sendToSeparation')}</label></div>
+                    <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto]">{format === 'audio' ? <p className="rounded-lg bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">{t(`dl.audioDesc.${dlOptions.audioFormat}`)}</p> : isPlaylist ? <label className="flex items-center gap-2 text-xs text-gray-400"><span className="shrink-0 font-bold">{t('dl.maxResolution')}</span><select value={dlOptions.maxHeight || ''} onChange={(e) => setDlOptions({ maxHeight: e.target.value })} className="w-full rounded-lg border border-white/10 bg-dark-800 px-3 py-2 text-xs text-white outline-none">{MAX_HEIGHT_CHOICES.map((h) => <option key={h || 'best'} value={h}>{h ? t('dl.upToHeight', { height: h }) : t('dl.bestAvailable')}</option>)}</select></label> : <select value={selectedFormatId} onChange={(e) => setSelectedFormatId(e.target.value)} className="w-full rounded-lg border border-white/10 bg-dark-800 px-3 py-2 text-xs text-white outline-none">{availableFormats.map((item, index) => <option key={`${item.format_id}-${index}`} value={item.format_id}>{item.label}</option>)}</select>}<label className="flex items-center gap-2 rounded-lg bg-dark-800 px-3 py-2 text-xs text-gray-300"><input type="checkbox" checked={autoSeparate} onChange={(e) => setAutoSeparate(e.target.checked)} className="accent-primary-500" />{t('dl.sendToSeparation')}</label>{autoSeparate && <label className="flex items-center gap-2 text-xs text-gray-400 sm:col-span-2"><span className="shrink-0 font-bold">{t('dl.separationModel')}</span><select value={dlOptions.separationPreset ? `preset:${dlOptions.separationPreset}` : `model:${dlOptions.separationModel || 'both'}`} onChange={(e) => { const [kind, ...rest] = e.target.value.split(':'); const name = rest.join(':'); if (kind === 'preset') { const p = sepPresets.find((x) => x.name === name); setDlOptions({ separationPreset: name, separationModel: p?.settings?.model || 'both' }); } else { setDlOptions({ separationPreset: '', separationModel: name }); } }} className="w-full rounded-lg border border-white/10 bg-dark-800 px-3 py-2 text-xs text-white outline-none"><optgroup label={t('dl.sepModels')}>{SEPARATION_MODELS.map((m) => <option key={m.id} value={`model:${m.id}`}>{m.label}{m.id === 'both' ? ` (${t('sep.recommended')})` : ''}</option>)}</optgroup>{sepPresets.length > 0 && <optgroup label={t('dl.sepPresets')}>{sepPresets.map((p) => <option key={p.name} value={`preset:${p.name}`}>{p.name}</option>)}</optgroup>}</select></label>}</div>
+                    {isPlaylist && playlistVideos.length > 0 && <PlaylistPicker videos={playlistVideos} selected={selectedPlaylistVideos} setSelected={setSelectedPlaylistVideos} owned={ownedVideos} numberTracks={dlOptions.numberTracks !== false} setNumberTracks={(v) => setDlOptions({ numberTracks: v })} format={format} maxHeight={dlOptions.maxHeight} diskFree={diskFree} />}
                     {!isPlaylist && <DownloadOptions format={format} opts={dlOptions} setOpts={setDlOptions} videoInfo={videoInfo} />}
                     {existing && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100"><span>{t('dl.alreadyDownloadedPrefix')} <strong className="font-bold">{existing.title}</strong></span><span className="flex gap-2"><button onClick={() => { window.location.hash = '#/library'; }} className="rounded-lg border border-white/15 px-3 py-1.5 font-bold hover:bg-white/10">{t('dl.showInLibrary')}</button><button onClick={() => handleDownload(true)} className="rounded-lg bg-amber-600/80 px-3 py-1.5 font-bold text-white hover:bg-amber-500">{t('dl.downloadAgain')}</button></span></div>}
                 </fieldset>
-                    {status === 'processing' ? <div className="mt-3 rounded-xl border border-primary-500/30 bg-primary-500/5 p-3"><div className="flex items-center justify-between gap-3"><p className="min-w-0 truncate text-sm font-bold text-white">{currentStep || t('dl.downloadingBtn')}</p><button onClick={() => handleCancelDownload()} className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-red-500/30 bg-red-600/15 px-3 text-xs font-bold text-red-300 hover:bg-red-600/30"><X className="h-3.5 w-3.5" />{t('dl.cancel')}</button></div><div className="mt-2 h-2.5 overflow-hidden rounded-full bg-dark-700"><div className="h-full bg-gradient-to-r from-primary-500 to-emerald-400 transition-all" style={{ width: `${progress}%` }} /></div><div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-4 font-mono text-[11px] text-gray-400"><span>{Math.round(progress)}%</span><span className="flex flex-wrap gap-x-4">{downloadInfo.speed && downloadInfo.speed !== 'N/A' && <span>{t('dl.speedLabel', { speed: downloadInfo.speed })}</span>}{downloadInfo.eta && downloadInfo.eta !== 'N/A' && <span>{t('dl.leftLabel', { eta: downloadInfo.eta })}</span>}{startedAt && <span>{t('dl.runningLabel', { time: formatClock((tick - startedAt) / 1000) })}</span>}</span></div></div> : <div className="mt-3 grid gap-2 border-t border-white/5 pt-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]"><input value={subfolder} onChange={(e) => setSubfolder(e.target.value)} placeholder={t('dl.subfolderPlaceholder')} className="min-w-0 rounded-lg border border-white/10 bg-dark-800 px-3 py-2 text-xs text-white outline-none" /><button onClick={() => handleDownload()} disabled={!url || isWorking || (isPlaylist && selectedPlaylistVideos.length === 0)} className="flex items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-gradient-to-r from-red-600 to-primary-600 px-4 py-2 text-sm font-black text-white shadow-lg shadow-red-500/15 transition hover:brightness-110 disabled:opacity-40">{isWorking ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}{isWorking ? t('dl.downloadingBtn') : isPlaylist ? t('dl.downloadVideosBtn', { count: selectedPlaylistVideos.length }) : t('dl.downloadNowBtn')}</button><button onClick={handleAddToQueue} disabled={!url || isWorking} className="flex items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-white/10 bg-dark-800 px-4 py-2 text-sm font-bold text-gray-200 transition hover:border-primary-500/40 hover:bg-dark-700 hover:text-white disabled:opacity-40"><List className="h-4 w-4" />{t('dl.addToQueueBtn')}</button></div>}
+                    {status === 'processing' ? <div className="mt-3 rounded-xl border border-primary-500/30 bg-primary-500/5 p-3"><div className="flex items-center justify-between gap-3"><p className="min-w-0 truncate text-sm font-bold text-white">{currentStep || t('dl.downloadingBtn')}</p><button onClick={() => handleCancelDownload()} className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-red-500/30 bg-red-600/15 px-3 text-xs font-bold text-red-300 hover:bg-red-600/30"><X className="h-3.5 w-3.5" />{t('dl.cancel')}</button></div><div className="mt-2 h-2.5 overflow-hidden rounded-full bg-dark-700"><div className="h-full bg-gradient-to-r from-primary-500 to-emerald-400 transition-all" style={{ width: `${progress}%` }} /></div><div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-4 font-mono text-[11px] text-gray-400"><span>{Math.round(progress)}%</span><span className="flex flex-wrap gap-x-4">{downloadInfo.speed && downloadInfo.speed !== 'N/A' && <span>{t('dl.speedLabel', { speed: downloadInfo.speed })}</span>}{downloadInfo.eta && downloadInfo.eta !== 'N/A' && <span>{t('dl.leftLabel', { eta: downloadInfo.eta })}</span>}{startedAt && <span>{t('dl.runningLabel', { time: formatClock((tick - startedAt) / 1000) })}</span>}</span></div></div> : <div className="mt-3 grid gap-2 border-t border-white/5 pt-3 sm:grid-cols-[1fr_1fr]"><div className="min-w-0 sm:col-span-2"><label className="mb-1 flex items-center gap-1.5 whitespace-nowrap text-[11px] font-bold text-gray-400"><Folder className="h-3.5 w-3.5" />{t('dl.saveToLabel')}</label><input value={subfolder} onChange={(e) => setSubfolder(e.target.value)} list="dl-subfolders" aria-label={t('dl.saveToLabel')} placeholder={t('dl.subfolderPlaceholder')} className="w-full min-w-0 rounded-lg border border-white/10 bg-dark-800 px-3 py-2 text-xs text-white outline-none" />{downloadFolder && <button type="button" onClick={handleOpenSaveFolder} title={t('dl.openFolder')} className="mt-1 block max-w-full truncate text-left font-mono text-[11px] text-gray-500 hover:text-primary-300">→ {savePath}</button>}<datalist id="dl-subfolders">{knownSubfolders.map((name) => <option key={name} value={name} />)}</datalist></div>{isPlaylist ? <button onClick={handleConfirmPlaylistDownload} disabled={isWorking || selectedPlaylistVideos.length === 0} className="flex items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-gradient-to-r from-red-600 to-primary-600 px-4 py-2.5 text-sm font-black text-white shadow-lg shadow-red-500/15 transition hover:brightness-110 disabled:opacity-40 sm:col-span-2"><List className="h-4 w-4" />{t('dl.pl.addBtn', { count: selectedPlaylistVideos.length })}</button> : <><button onClick={() => handleDownload()} disabled={!url || isWorking || (isPlaylist && selectedPlaylistVideos.length === 0)} className="flex items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-gradient-to-r from-red-600 to-primary-600 px-4 py-2 text-sm font-black text-white shadow-lg shadow-red-500/15 transition hover:brightness-110 disabled:opacity-40">{isWorking ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}{isWorking ? t('dl.downloadingBtn') : isPlaylist ? t('dl.downloadVideosBtn', { count: selectedPlaylistVideos.length }) : t('dl.downloadNowBtn')}</button><button onClick={handleAddToQueue} disabled={!url || isWorking} className="flex items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-white/10 bg-dark-800 px-4 py-2 text-sm font-bold text-gray-200 transition hover:border-primary-500/40 hover:bg-dark-700 hover:text-white disabled:opacity-40"><List className="h-4 w-4" />{t('dl.addToQueueBtn')}</button></>}</div>}
                     </section>
             </div>}
 
             </div>
 
-            <aside className="flex min-w-0 flex-col xl:min-h-0" aria-label={t('dl.queueAria')}>
-            <section className="flex min-h-0 flex-col rounded-2xl border border-white/10 bg-dark-900/60 shadow-xl"><div className="flex flex-wrap items-center justify-between gap-2 p-3"><div><p className="font-bold text-white">{t('dl.queueTitle')}</p><p className="text-xs text-gray-500">{t('dl.queueItemsCount', { count: queue.length })} · {queueProcessing ? t('dl.queueProcessing') : t('dl.queuePendingCount', { count: pendingCount })}</p></div><div className="flex flex-wrap gap-2"><button onClick={handleClearQueue} disabled={!queue.length} className="rounded-lg bg-dark-800 px-3 py-2 text-xs font-bold text-gray-300 hover:text-white disabled:opacity-40">{t('dl.clearCompleted')}</button><button onClick={queueProcessing ? handleStopQueue : handleStartQueue} disabled={!queueProcessing && !pendingCount} className="rounded-lg bg-dark-800 px-3 py-2 text-xs font-bold text-gray-300 disabled:opacity-40">{queueProcessing ? t('dl.pause') : t('dl.start')}</button><button onClick={() => setShowV2Queue(!showV2Queue)} className="rounded-lg bg-dark-800 px-3 py-2 text-xs font-bold text-gray-300">{showV2Queue ? t('dl.hideItems') : t('dl.viewItems')}</button></div></div>{showV2Queue && <div className="max-h-96 min-h-0 flex-1 overflow-y-auto border-t border-white/5 xl:max-h-none">{[...queue].sort((a, b) => (b.status === 'downloading') - (a.status === 'downloading')).map((item, index) => <div key={item.queue_id || index} className="flex items-center justify-between gap-3 border-b border-white/5 px-4 py-2.5 last:border-b-0"><div className="min-w-0"><p className="truncate text-xs font-medium text-white">{item.title || item.url}</p>{(() => { const live = item.status === 'downloading' ? activeDownloads.find((d) => d.task_id === item.task_id) : null; return <><p className="text-[10px] text-gray-500">{item.format_type} · {item.status}{live ? ` · ${Math.round(live.progress || 0)}%${live.download_info?.speed && live.download_info.speed !== 'N/A' ? ` · ${live.download_info.speed}` : ''}${live.download_info?.eta && live.download_info.eta !== 'N/A' ? ` · ${t('dl.etaLeft', { eta: live.download_info.eta })}` : ''}` : ''}</p>{live && /try|problem|retry/i.test(live.current_step || '') && <p className="text-[10px] text-amber-300">{live.current_step}</p>}{live && <div className="mt-1 h-1 w-40 overflow-hidden rounded-full bg-dark-700"><div className="h-full bg-gradient-to-r from-primary-500 to-emerald-400" style={{ width: `${live.progress || 0}%` }} /></div>}</>; })()}</div>{item.status === 'pending' && <button onClick={() => handleRemoveFromQueue(item.queue_id)} className="text-xs text-red-400">{t('dl.remove')}</button>}</div>)}</div>}</section>
+            <aside className="flex min-w-0 flex-col xl:h-full xl:min-h-0" aria-label={t('dl.queueAria')}>
+            <QueuePanel queue={queue} processing={queueProcessing} activeDownloads={activeDownloads} onRetry={handleRetryQueue} onRemove={handleRemoveFromQueue} onRemoveMany={handleRemoveManyFromQueue} onClear={handleClearQueue} onStart={handleStartQueue} onStop={handleStopQueue} onPlay={(file) => playTrack({ url: `${BACKEND_URL}/api/media/stream?path=${encodeURIComponent(file)}`, title: file.split(/[\\/]/).pop(), path: file, type: 'audio', badge: 'DOWNLOAD' })} onOpenFolder={(file) => axios.post(`${BACKEND_URL}/api/open-folder`, { path: file }).catch(() => toast.error(t('dl.openFolderFailed')))} onSeparate={onSeparate} />
             </aside>
         </div>
     );
