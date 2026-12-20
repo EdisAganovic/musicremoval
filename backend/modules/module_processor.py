@@ -95,7 +95,7 @@ TEMP_DIR = "_temp"
 _encode_instrumental_output = encode_instrumental_output
 
 
-def process_file(input_file, keep_temp=False, duration=None, progress_callback=None, model=DEFAULT_MODEL, roformer_model=DEFAULT_ROFORMER_MODEL, tiger_target=DEFAULT_TIGER_TARGET, tiger_overlap=DEFAULT_TIGER_OVERLAP, tiger_batch_size=DEFAULT_TIGER_BATCH_SIZE, roformer_batch_size=DEFAULT_ROFORMER_BATCH_SIZE, demucs_jobs=DEFAULT_DEMUCS_JOBS, skip_video_encoding=None, export_instrumental=False, remove_silence=False, super_keyframe=False, resolution="1080p", skip_docker_image=True):
+def process_file(input_file, keep_temp=False, duration=None, progress_callback=None, model=DEFAULT_MODEL, roformer_model=DEFAULT_ROFORMER_MODEL, tiger_target=DEFAULT_TIGER_TARGET, tiger_overlap=DEFAULT_TIGER_OVERLAP, tiger_batch_size=DEFAULT_TIGER_BATCH_SIZE, roformer_batch_size=DEFAULT_ROFORMER_BATCH_SIZE, demucs_jobs=DEFAULT_DEMUCS_JOBS, skip_video_encoding=None, export_instrumental=False, remove_silence=False, super_keyframe=False, resolution="1080p", skip_docker_image=True, output_dir=None, audio_track=None, demucs_model="htdemucs", spleeter_stems=2):
     """
     Process a video or audio file to separate vocals.
     Handles both video files (creates new video with vocals) and audio files (creates vocals-only audio).
@@ -109,6 +109,10 @@ def process_file(input_file, keep_temp=False, duration=None, progress_callback=N
         if progress_callback:
             progress_callback(step, progress)
 
+    if not os.path.exists(input_file):
+        print(f"{Fore.RED}Error: Input file '{input_file}' not found.{Style.RESET_ALL}")
+        return False, timings, None
+
     is_audio_only = is_audio_file(input_file)
     
     # Check via ffprobe if it REALLY has video, regardless of extension
@@ -119,10 +123,6 @@ def process_file(input_file, keep_temp=False, duration=None, progress_callback=N
     if not has_video_stream and not is_audio_only:
         print(f"{Fore.YELLOW}Warning: File has video extension but no video stream detected. Treating as audio-only.{Style.RESET_ALL}")
         is_audio_only = True
-
-    if not os.path.exists(input_file):
-        print(f"{Fore.RED}Error: Input video file '{input_file}' not found.{Style.RESET_ALL}")
-        return False, timings, None
 
     # Ensure local temp directory exists
     os.makedirs(TEMP_DIR, exist_ok=True)
@@ -203,7 +203,16 @@ def process_file(input_file, keep_temp=False, duration=None, progress_callback=N
             print(f"{Fore.RED}Error: No audio tracks found in '{input_file}'. Aborting.{Style.RESET_ALL}")
             return False, timings, None
 
-        if not is_audio_only:
+        if audio_track is not None:
+            selected_track = next((t for t in audio_tracks if t.get('index') == audio_track), None)
+            if selected_track is None:
+                avail = ", ".join(f"{t.get('index')} ({t.get('language', 'unknown')})" for t in audio_tracks)
+                update_progress(f"Error: Audio track {audio_track} not found", 0)
+                print(f"{Fore.RED}Error: Audio track stream index {audio_track} not found in '{input_file}'. Available: {avail}{Style.RESET_ALL}")
+                return False, timings, None
+            selected_track_index = selected_track['index']
+            print(f"{Fore.GREEN}Selected audio track (explicit): Language: {selected_track['language']}, Stream Index: {selected_track_index}{Style.RESET_ALL}\n")
+        elif not is_audio_only:
             # Use the container's default audio track, otherwise the first one
             selected_track = next(
                 (t for t in audio_tracks if t.get('default')),
@@ -252,8 +261,14 @@ def process_file(input_file, keep_temp=False, duration=None, progress_callback=N
         # Each model divides its input using the saved GPU workload percentages.
 
         # Step 2 & 3: Run AI Source Separation Models
-        settings = load_config('data/video.json')
-        demucs_workers = settings.get('processing', {}).get('demucs_workers', 4)
+        from core.constants import DATA_DIR
+        config_path = 'data/video.json'
+        if not os.path.exists(config_path):
+            fallback_cfg = os.path.join(DATA_DIR, 'video.json')
+            if os.path.exists(fallback_cfg):
+                config_path = fallback_cfg
+        settings = load_config(config_path)
+        demucs_workers = demucs_jobs if demucs_jobs is not None else settings.get('processing', {}).get('demucs_workers', 4)
 
         if model in ["roformer", "bgm", "mel_band_roformer"]:
             from modules.module_roformer import separate_with_roformer
@@ -330,7 +345,7 @@ def process_file(input_file, keep_temp=False, duration=None, progress_callback=N
                 spleeter_vocal_wav_path, spleeter_instrumental_wav_path, temp_spleeter_segments_dir = separate_with_spleeter(
                     temp_audio_wav_path, spleeter_out_path, base_audio_name_no_ext,
                     pre_split_segments=shared_segments, want_instrumental=export_instrumental,
-                    skip_docker_image=skip_docker_image
+                    skip_docker_image=skip_docker_image, stems=spleeter_stems
                 )
                 s_end = time.time()
                 timings['spleeter'] = s_end - s_start
@@ -344,7 +359,8 @@ def process_file(input_file, keep_temp=False, duration=None, progress_callback=N
                 update_progress("Running Demucs", 15)
                 demucs_vocal_wav_path, demucs_instrumental_wav_path, temp_demucs_segments_dir = separate_with_demucs(
                     temp_audio_wav_path, demucs_base_out_path, base_audio_name_no_ext,
-                    max_workers=demucs_workers, pre_split_segments=shared_segments, want_instrumental=export_instrumental
+                    max_workers=demucs_workers, pre_split_segments=shared_segments, want_instrumental=export_instrumental,
+                    model_name=demucs_model
                 )
                 d_end = time.time()
                 timings['demucs'] = d_end - d_start
@@ -473,6 +489,7 @@ def process_file(input_file, keep_temp=False, duration=None, progress_callback=N
             temp_combined_vocals_aac_file = tempfile.NamedTemporaryFile(suffix=".aac", delete=False, dir=TEMP_DIR)
             final_mixture_aac_path = temp_combined_vocals_aac_file.name
             temp_combined_vocals_aac_file.close()
+            temp_files_to_cleanup.append(final_mixture_aac_path)
 
             update_active_pipeline_step("Applying audio normalization (loudnorm)")
             update_progress("Normalizing audio (loudnorm)", 95)
@@ -484,8 +501,14 @@ def process_file(input_file, keep_temp=False, duration=None, progress_callback=N
             combined_vocals_aac_path = final_mixture_aac_path
 
         from core.constants import NOMUSIC_DIR
-        output_folder = NOMUSIC_DIR
+        output_folder = os.path.abspath(output_dir) if output_dir else NOMUSIC_DIR
         os.makedirs(output_folder, exist_ok=True)
+
+        if not cuda_is_available:
+            from copy import deepcopy
+            settings = deepcopy(settings)
+            if settings.get('video', {}).get('codec', 'h264_nvenc') == 'h264_nvenc':
+                settings.setdefault('video', {})['codec'] = 'libx264'
 
         video_settings = settings.get('video', {})
         audio_settings = settings.get('audio', {})
@@ -615,7 +638,7 @@ def process_file(input_file, keep_temp=False, duration=None, progress_callback=N
                     audio_codec=audio_codec,
                     audio_bitrate=audio_bitrate,
                     skip_video_encoding=skip_video_encoding,
-                    super_keyframe=super_keyframe,
+                    super_keyframe=(super_keyframe and cuda_is_available),
                     resolution=resolution,
                     description="vocal",
                     update_progress_cb=update_progress

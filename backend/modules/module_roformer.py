@@ -135,7 +135,7 @@ def separate_with_roformer(
 
     use_native_fp16 = False
     try:
-        use_native_fp16 = torch.cuda.is_available()
+        use_native_fp16 = str(device_str).startswith("cuda") and torch.cuda.is_available()
         torch_lib = os.path.join(os.path.dirname(torch.__file__), "lib")
         if os.path.exists(torch_lib):
             if hasattr(os, "add_dll_directory"):
@@ -158,9 +158,10 @@ def separate_with_roformer(
 
     def process_single_file(input_wav, out_dir, cb=None, start_p=20, end_p=85, label="Roformer", target_device="cuda:0", batch_size=None):
         cur_bs = max(1, int(batch_size if batch_size is not None else batch_sizes.get(target_device, effective_batch_size)))
+        device_fp16 = use_native_fp16 and str(target_device).startswith("cuda")
         separator = Separator(
             output_dir=out_dir, output_format="WAV", model_file_dir=MODEL_CACHE_DIR,
-            use_native_fp16=use_native_fp16,
+            use_native_fp16=device_fp16,
             mdx_params={'hop_length': 1024, 'segment_size': 256, 'overlap': .25,
                         'batch_size': cur_bs, 'enable_denoise': False},
             mdxc_params={'batch_size': cur_bs, 'overlap': 8},
@@ -179,10 +180,21 @@ def separate_with_roformer(
         with TqdmProgressHook(cb, start_pct=start, end_pct=end, desc_prefix=label):
             files = separator.separate(input_wav)
         paths = [name if os.path.isabs(name) else os.path.join(out_dir, name) for name in files]
-        target = next((path for path in paths if any(tag in os.path.basename(path).lower() for tag in
-                      ["(crowd)", "(vocals)", "(speech)", "(no_bgm)", "(lead)"])), paths[0] if paths else None)
-        music = next((path for path in paths if any(tag in os.path.basename(path).lower() for tag in
-                     ["(other)", "(instrumental)", "(bgm)", "(music)"])), paths[1] if len(paths) > 1 else None)
+        primary_tags = ["(crowd)", "(vocals)", "(speech)", "(nobgm)", "(lead)", "(noreverb)", "(nonoise)", "(dry)", "(nobleed)", "(clean)"]
+        secondary_tags = ["(other)", "(instrumental)", "(bgm)", "(music)", "(reverb)", "(noise)", "(bleed)"]
+        input_stem = os.path.splitext(os.path.basename(input_wav))[0]
+
+        def normalized_label(path):
+            # Match only the stem label audio-separator appends, never the source name
+            # (e.g. "Song (Clean).wav" must not make every output look like a primary stem).
+            name = os.path.splitext(os.path.basename(path))[0]
+            if name.startswith(input_stem):
+                name = name[len(input_stem):]
+            return name.lower().replace(" ", "").replace("_", "").replace("-", "")
+        target = next((path for path in paths if any(tag in normalized_label(path) for tag in primary_tags)), paths[0] if paths else None)
+        music = next((path for path in paths if path != target and any(tag in normalized_label(path) for tag in secondary_tags)), None)
+        if music is None:
+            music = next((path for path in paths if path != target), None)
         for path in [target] + ([music] if want_instrumental else []):
             if not path or not os.path.isfile(path) or os.path.getsize(path) == 0:
                 raise RuntimeError(f"Roformer produced a missing or empty stem: {path}")

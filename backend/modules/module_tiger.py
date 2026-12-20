@@ -80,29 +80,20 @@ def get_tiger_model(device_str: str = None):
     return _TIGER_MODEL_INSTANCES[device_str]
 
 
-def _separate_single_tiger_pass(
+def _run_tiger_inference(
     wav_path: str,
-    out_dir: str,
-    base_name: str,
     tiger_target: str,
     tiger_overlap: int,
     tiger_batch_size: int,
     want_instrumental: bool,
     device_str: str,
-    progress_callback = None,
-    progress_prefix: str = ""
+    progress_callback=None,
 ):
-    """Processes a single WAV audio piece on a designated GPU."""
+    """Run TIGER-DnR inference on one WAV file and return raw stem tensors and metadata."""
     model, device = get_tiger_model(device_str)
-
     data, orig_sr = sf.read(wav_path, dtype='float32')
-    duration_sec = len(data) / orig_sr
-
     TARGET_SR = 44100
-    if data.ndim > 1:
-        mono_data = np.mean(data, axis=1)
-    else:
-        mono_data = data
+    mono_data = np.mean(data, axis=1) if data.ndim > 1 else data
 
     wav_tensor_raw = torch.from_numpy(mono_data).float().unsqueeze(0).to(device)
     if orig_sr != TARGET_SR:
@@ -112,7 +103,6 @@ def _separate_single_tiger_pass(
         wav_44k_tensor = wav_tensor_raw
 
     wav_tensor = wav_44k_tensor.unsqueeze(0)
-
     TARGET_LEN = 12.0
     HOP_SEC = 3.0 if tiger_overlap >= 75 else 6.0
     effective_bs = max(1, int(tiger_batch_size or 8))
@@ -132,7 +122,7 @@ def _separate_single_tiger_pass(
                         batch_size=BATCH_SIZE,
                         progress_callback=progress_callback,
                         want_instrumental=want_instrumental,
-                        target_stem=tiger_target
+                        target_stem=tiger_target,
                     )
             break
         except torch.cuda.OutOfMemoryError as oom_err:
@@ -156,6 +146,46 @@ def _separate_single_tiger_pass(
     d_tensor = d_out.squeeze() if d_out is not None else None
     e_tensor = e_out.squeeze() if e_out is not None else None
     m_tensor = m_out.squeeze() if m_out is not None else None
+    del wav_tensor, wav_44k_tensor, wav_tensor_raw, d_out, e_out, m_out
+    return d_tensor, e_tensor, m_tensor, orig_sr, TARGET_SR, len(data), device
+
+
+def _tensor_to_matched_numpy(tensor, orig_sr, target_sr, device, expected_frames):
+    if tensor is None:
+        return None
+    if orig_sr != target_sr:
+        resampler_out = T.Resample(orig_freq=target_sr, new_freq=orig_sr).to(device)
+        tensor = resampler_out(tensor.unsqueeze(0)).squeeze(0)
+    audio = tensor.to(torch.float32).cpu().numpy()
+    if len(audio) < expected_frames:
+        audio = np.pad(audio, (0, expected_frames - len(audio)), mode='edge' if len(audio) > 0 else 'constant')
+    elif len(audio) > expected_frames:
+        audio = audio[:expected_frames]
+    return audio
+
+
+def _separate_single_tiger_pass(
+    wav_path: str,
+    out_dir: str,
+    base_name: str,
+    tiger_target: str,
+    tiger_overlap: int,
+    tiger_batch_size: int,
+    want_instrumental: bool,
+    device_str: str,
+    progress_callback = None,
+    progress_prefix: str = ""
+):
+    """Processes a single WAV audio piece on a designated GPU."""
+    d_tensor, e_tensor, m_tensor, orig_sr, target_sr, expected_frames, device = _run_tiger_inference(
+        wav_path=wav_path,
+        tiger_target=tiger_target,
+        tiger_overlap=tiger_overlap,
+        tiger_batch_size=tiger_batch_size,
+        want_instrumental=want_instrumental,
+        device_str=device_str,
+        progress_callback=progress_callback,
+    )
 
     if tiger_target == "dialogue":
         target_tensor = d_tensor
@@ -173,29 +203,8 @@ def _separate_single_tiger_pass(
         else:
             target_tensor = m_tensor
 
-    if orig_sr != TARGET_SR:
-        resampler_out = T.Resample(orig_freq=TARGET_SR, new_freq=orig_sr).to(device)
-        if target_tensor is not None:
-            target_tensor = resampler_out(target_tensor.unsqueeze(0)).squeeze(0)
-        if want_instrumental and m_tensor is not None:
-            m_tensor = resampler_out(m_tensor.unsqueeze(0)).squeeze(0)
-
-    target_audio = target_tensor.to(torch.float32).cpu().numpy() if target_tensor is not None else None
-    music_audio = m_tensor.to(torch.float32).cpu().numpy() if (want_instrumental and m_tensor is not None) else None
-
-    # Ensure output length matches input data length exactly down to the sample
-    expected_frames = len(data)
-    if target_audio is not None:
-        if len(target_audio) < expected_frames:
-            target_audio = np.pad(target_audio, (0, expected_frames - len(target_audio)), mode='edge' if len(target_audio) > 0 else 'constant')
-        elif len(target_audio) > expected_frames:
-            target_audio = target_audio[:expected_frames]
-
-    if music_audio is not None:
-        if len(music_audio) < expected_frames:
-            music_audio = np.pad(music_audio, (0, expected_frames - len(music_audio)), mode='edge' if len(music_audio) > 0 else 'constant')
-        elif len(music_audio) > expected_frames:
-            music_audio = music_audio[:expected_frames]
+    target_audio = _tensor_to_matched_numpy(target_tensor, orig_sr, target_sr, device, expected_frames)
+    music_audio = _tensor_to_matched_numpy(m_tensor, orig_sr, target_sr, device, expected_frames) if want_instrumental else None
 
     target_path = os.path.join(out_dir, f"{base_name}_tiger_{tiger_target}.wav")
     sf.write(target_path, target_audio, orig_sr)
@@ -210,12 +219,50 @@ def _separate_single_tiger_pass(
     if want_instrumental and (not music_path or not os.path.exists(music_path) or os.path.getsize(music_path) == 0):
         raise RuntimeError(f"TIGER instrumental stem missing or empty: {music_path}")
 
-    # Clean tensors from GPU memory
-    del wav_tensor, wav_44k_tensor, wav_tensor_raw, d_out, e_out, m_out, d_tensor, e_tensor, m_tensor, target_tensor
+    del d_tensor, e_tensor, m_tensor, target_tensor
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
 
     return target_path, music_path
+
+
+def _separate_single_tiger_all_stems(
+    wav_path: str,
+    out_dir: str,
+    base_name: str,
+    tiger_overlap: int,
+    tiger_batch_size: int,
+    device_str: str,
+    progress_callback=None,
+):
+    """Run one TIGER-DnR pass extracting dialogue, sfx, and music simultaneously."""
+    d_tensor, e_tensor, m_tensor, orig_sr, target_sr, expected_frames, device = _run_tiger_inference(
+        wav_path=wav_path,
+        tiger_target="dialogue_sfx",
+        tiger_overlap=tiger_overlap,
+        tiger_batch_size=tiger_batch_size,
+        want_instrumental=True,
+        device_str=device_str,
+        progress_callback=progress_callback,
+    )
+
+    stem_tensors = {"dialogue": d_tensor, "sfx": e_tensor, "music": m_tensor}
+    stem_paths = {}
+    for stem_name, tensor in stem_tensors.items():
+        audio = _tensor_to_matched_numpy(tensor, orig_sr, target_sr, device, expected_frames)
+        if audio is None:
+            raise RuntimeError(f"TIGER produced missing '{stem_name}' tensor")
+        out_path = os.path.join(out_dir, f"{base_name}_tiger_{stem_name}.wav")
+        sf.write(out_path, audio, orig_sr)
+        if not os.path.exists(out_path) or os.path.getsize(out_path) == 0:
+            raise RuntimeError(f"TIGER stem missing or empty: {out_path}")
+        stem_paths[stem_name] = out_path
+
+    del d_tensor, e_tensor, m_tensor
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+    return stem_paths
 
 
 @serialized_gpu_job('TIGER')
@@ -387,8 +434,8 @@ def separate_with_tiger(
         print(f"\n{Fore.GREEN}[OK] TIGER-DnR GPU parts finished & assembled successfully!{Style.RESET_ALL}\n")
         return final_target_path, final_music_path, temp_tiger_dir
 
-    # One selected GPU processes the whole file with internal inference windows.
-    target_device = device_str or ("cuda:0" if torch.cuda.is_available() else "cpu")
+    # One selected GPU (or CPU) processes the whole file with internal inference windows.
+    target_device = device_str or (selected_devices[0] if selected_devices else ("cuda:0" if torch.cuda.is_available() else "cpu"))
     tiger_batch_size = batch_sizes.get(target_device, get_gpu_batch_size(target_device, default=tiger_batch_size, model_id="tiger"))
     print(f"\n{Fore.CYAN}--- Separating with High-Speed PyTorch CUDA TIGER-DnR Engine on {target_device} ---{Style.RESET_ALL}")
     print(f"Target Stem Mode: {tiger_target.upper()} | Overlap Window: {tiger_overlap}% | Batch Size: {tiger_batch_size}")
@@ -405,3 +452,150 @@ def separate_with_tiger(
         progress_callback=progress_callback
     )
     return target_path, music_path, temp_tiger_dir
+
+
+@serialized_gpu_job('TIGER')
+def separate_tiger_stems(
+    temp_audio_wav_path: str,
+    output_base_dir: str,
+    base_audio_name_no_ext: str,
+    tiger_overlap: int = DEFAULT_TIGER_OVERLAP,
+    tiger_batch_size: int = DEFAULT_TIGER_BATCH_SIZE,
+    progress_callback=None,
+    device_str: str = None,
+):
+    """
+    Separates Dialogue, Sound Effects (SFX), and Music as individual WAV stems in one pass per chunk.
+
+    Returns:
+        tuple: (dict[stem_name, wav_path], temp_tiger_dir)
+    """
+    available_devices = get_available_cuda_devices()
+    selected_devices = [device_str] if device_str else available_devices
+    batch_sizes = {
+        gpu: get_gpu_batch_size(gpu, default=tiger_batch_size, model_id="tiger")
+        for gpu in selected_devices
+    }
+
+    data_info = sf.info(temp_audio_wav_path)
+    total_duration = data_info.duration
+
+    os.makedirs(output_base_dir, exist_ok=True)
+    os.makedirs("_temp", exist_ok=True)
+    temp_tiger_dir = tempfile.mkdtemp(dir="_temp")
+    from services.gpu_execution import register_temp_directory
+    register_temp_directory(temp_tiger_dir, "_temp")
+
+    plan = plan_gpu_partitions(total_duration, selected_devices)
+    if plan:
+        import queue
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+        from modules.gpu_audio_parts import create_gpu_parts, join_gpu_parts
+        from services.gpu_execution import retry_part
+        from services.gpu_workload_stats import GpuWorkloadStats
+
+        print(f"\n{Fore.CYAN}--- TIGER-DnR Stems: saved GPU workload split ---{Style.RESET_ALL}")
+        _, parts = create_gpu_parts(
+            temp_audio_wav_path, plan, temp_dir_parent=temp_tiger_dir, context_seconds=2.0
+        )
+
+        results = [None] * len(parts)
+        stats = GpuWorkloadStats(
+            "TIGER (stems)",
+            temp_audio_wav_path,
+            [(part['device'], part['duration']) for part in parts],
+        )
+        gpu_queues = {gpu: queue.Queue() for gpu in selected_devices}
+        for index, part in enumerate(parts):
+            gpu_queues[part['device']].put((index, part))
+
+        progress_lock = threading.Lock()
+        active_chunks = {}
+
+        def report_overall_progress():
+            if not progress_callback:
+                return
+            with progress_lock:
+                completed_count = sum(1 for r in results if r is not None)
+                total_segs = len(parts)
+                active_desc = [
+                    f"[{g_dev} Chunk {info.get('seg_idx', 0) + 1}/{total_segs} ({info.get('step', 'Inferring')})]"
+                    for g_dev, info in sorted(active_chunks.items())
+                ]
+                overall_pct = int(30 + (completed_count / total_segs) * 60)
+                progress_callback(
+                    f"TIGER-DnR Stems [{completed_count}/{total_segs} Chunks Done] - {' | '.join(active_desc)}",
+                    overall_pct,
+                )
+
+        def gpu_worker(assigned_gpu):
+            gpu_bs = batch_sizes[assigned_gpu]
+            tasks_queue = gpu_queues[assigned_gpu]
+            while not tasks_queue.empty():
+                try:
+                    idx, part = tasks_queue.get_nowait()
+                except queue.Empty:
+                    break
+                seg_base = f"{base_audio_name_no_ext}_part_{idx:03d}"
+                seg_out_dir = os.path.join(temp_tiger_dir, f"out_{idx:03d}")
+                os.makedirs(seg_out_dir, exist_ok=True)
+                with progress_lock:
+                    active_chunks[assigned_gpu] = {'seg_idx': idx, 'step': f'BS:{gpu_bs}', 'pct': 0}
+                stats.update(idx, 0, step=f"BS:{gpu_bs}")
+                report_overall_progress()
+
+                def chunk_progress_handler(step_text, sub_pct=0):
+                    short_step = step_text.replace("TIGER-DnR: ", "").replace("Dialogue", "Dia").replace("Sound Effects", "SFX").replace("Music Score", "BGM")
+                    stats.update(idx, (sub_pct - 30) * 100 / 60, step=short_step)
+                    with progress_lock:
+                        active_chunks[assigned_gpu] = {'seg_idx': idx, 'step': short_step, 'pct': sub_pct}
+                    report_overall_progress()
+
+                results[idx] = stats.run(
+                    idx, retry_part, _separate_single_tiger_all_stems,
+                    wav_path=part['path'],
+                    out_dir=seg_out_dir,
+                    base_name=seg_base,
+                    tiger_overlap=tiger_overlap,
+                    tiger_batch_size=gpu_bs,
+                    device_str=assigned_gpu,
+                    progress_callback=chunk_progress_handler,
+                )
+                tasks_queue.task_done()
+                with progress_lock:
+                    active_chunks[assigned_gpu] = {'seg_idx': idx, 'step': 'Done', 'pct': 100}
+                report_overall_progress()
+
+        with ThreadPoolExecutor(max_workers=len(selected_devices)) as executor:
+            list(executor.map(gpu_worker, selected_devices))
+
+        with progress_lock:
+            active_chunks.clear()
+        stats.set_pipeline_step(f"Assembling & cross-fading {len(parts)} chunks")
+        if progress_callback:
+            progress_callback(f"TIGER-DnR Stems: Assembling {len(parts)} chunks...", 90)
+
+        stem_paths = {}
+        for stem_name in ("dialogue", "sfx", "music"):
+            seg_paths = [r[stem_name] for r in results if r and r.get(stem_name)]
+            if len(seg_paths) != len(parts) or any(not p or not os.path.isfile(p) or os.path.getsize(p) == 0 for p in seg_paths):
+                raise RuntimeError(f"TIGER produced missing or empty {stem_name} part output")
+            final_stem_path = os.path.join(temp_tiger_dir, f"{base_audio_name_no_ext}_tiger_{stem_name}.wav")
+            join_gpu_parts(seg_paths, parts, final_stem_path)
+            stem_paths[stem_name] = final_stem_path
+        return stem_paths, temp_tiger_dir
+
+    target_device = device_str or (selected_devices[0] if selected_devices else ("cuda:0" if torch.cuda.is_available() else "cpu"))
+    effective_bs = batch_sizes.get(target_device, get_gpu_batch_size(target_device, default=tiger_batch_size, model_id="tiger"))
+    print(f"\n{Fore.CYAN}--- Separating TIGER-DnR Stems on {target_device} (Overlap: {tiger_overlap}%, Batch: {effective_bs}) ---{Style.RESET_ALL}")
+    stem_paths = _separate_single_tiger_all_stems(
+        wav_path=temp_audio_wav_path,
+        out_dir=temp_tiger_dir,
+        base_name=base_audio_name_no_ext,
+        tiger_overlap=tiger_overlap,
+        tiger_batch_size=effective_bs,
+        device_str=target_device,
+        progress_callback=progress_callback,
+    )
+    return stem_paths, temp_tiger_dir

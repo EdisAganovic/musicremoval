@@ -125,13 +125,13 @@ def is_video_file(file_path):
     return file_path.lower().endswith(VIDEO_EXTENSIONS)
 
 
-def is_file_processed(input_file):
+def is_file_processed(input_file, output_dir=None):
     """
-    Check if the input file has already been processed and the output exists in the 'nomusic' folder.
+    Check if the input file has already been processed and the output exists in output_dir (or NOMUSIC_DIR).
     Returns the path to the existing output file if found, otherwise None.
     """
     from core.constants import NOMUSIC_DIR
-    output_folder = NOMUSIC_DIR
+    output_folder = os.path.abspath(output_dir) if output_dir else NOMUSIC_DIR
     if not os.path.exists(output_folder):
         return None
 

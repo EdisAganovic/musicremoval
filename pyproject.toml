@@ -9,6 +9,7 @@ dependencies = [
     "uvicorn",
     "demucs",
     "spleeter",
+    "tf-keras==2.19.0",
     "torch",
     "torchvision",
     "torchaudio",
@@ -40,6 +41,7 @@ dependencies = [
     "safetensors",
     "torch-complex",
     "typeguard",
+    "yt-dlp-ejs>=0.9.0",
 ]
 
 [project.scripts]
@@ -63,7 +65,7 @@ override-dependencies = [
     "librosa==0.11.0",
     "resampy==0.4.3",
     "numpy==1.26.4",
-    "protobuf>=4.25.1",
+    "protobuf>=4.25.1,<6",
     "typing-extensions>=4.12.0",
 ]
 

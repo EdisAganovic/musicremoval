@@ -9,13 +9,35 @@ Remove vocals or background music from any video or audio file with AI (Demucs, 
 ![FastAPI](https://img.shields.io/badge/fastapi-0.129+-green.svg)
 ![React](https://img.shields.io/badge/react-18.0+-61dafb.svg)
 
-## What it does
+## Features
 
-- **Downloader**: paste one or many links, pick audio (Original, MP3, FLAC, WAV) or MP4 video, download only a part, queue it.
-- **Separation**: split vocals and music, with a queue, time estimates and a choice of AI models.
-- **Audio Studio**: multi-track editor with fades, markers, silence, loudness and export.
-- **Library**: browse, play, tag, rename and re-process your files.
-- **Music Analyzer**: finds music inside speech and makes SRT cues (needs the Antigravity CLI).
+**Separation**
+- Several AI engines: Demucs, Spleeter, Roformer and TIGER-DnR (dialogue, effects and music).
+- Uses all your NVIDIA GPUs; long files are split and processed in parallel.
+- Queue with Cancel and time estimates, folder batches, quick preview of the first seconds.
+- Video or audio in, with an optional instrumental track alongside the vocals.
+
+**Downloader**
+- YouTube and 1,800+ other sites (Facebook, X, Instagram, TikTok, Pinterest, Reddit and more).
+- One link or many at once; skips files you already have; download only a part of a video.
+- Audio as Original (no re-encoding), MP3, FLAC or WAV, or MP4 video (H.264 by default).
+- Title, artist, cover art and chapters saved inside the file; playlists; retry on connection problems.
+- Queue with live speed and time left; optional automatic separation after the download.
+
+**Audio Studio**
+- Multi-track editor: fades, silence, markers, per-track pan, mute and solo, zoomable timeline.
+- Run separation again on a track and stack the new stems; import a voice-over.
+- Loudness meter and levelling, undo history, export and video remux.
+
+**Library**
+- All downloads and separated files in one searchable list with folders, tags and filters.
+- Play in the browser, rename (also in bulk), move, delete, re-download, find duplicates.
+
+**Music Analyzer** (needs the Antigravity CLI)
+- Finds music and flagged speech with timestamps, makes SRT cue sheets, and can mute those parts.
+
+**Everything else**
+- Diagnostics (GPU, FFmpeg, disk, models), notifications, live console, and access from other devices on your network.
 
 ## What's new
 

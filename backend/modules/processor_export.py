@@ -22,6 +22,7 @@ from module_ffmpeg import (
     execute_super_keyframe_nvenc_export,
     get_resolution_scale_filter,
     get_video_codec,
+    get_nvenc_device_ids,
     resolve_h264_video_codec,
 )
 
@@ -46,6 +47,9 @@ def execute_ffmpeg_video_export(
     copy_h264 = wants_copy and (get_video_codec(input_file) or "").lower() == "h264"
     requested_codec = video_codec if video_codec in ("h264_nvenc", "h264", "libx264", "x264") else "h264_nvenc"
     codec_to_try = "copy" if copy_h264 else resolve_h264_video_codec(requested_codec)
+    selected_gpu_ids = get_nvenc_device_ids() if codec_to_try == "h264_nvenc" else []
+    if codec_to_try == "h264_nvenc" and not selected_gpu_ids:
+        codec_to_try = "libx264"
     if wants_copy and not copy_h264:
         print("Source video is not H.264; converting to H.264/AAC MP4.")
 
@@ -74,7 +78,7 @@ def execute_ffmpeg_video_export(
     def build_cmd(vcodec):
         cmd = [FFMPEG_EXE, "-loglevel", "error", "-y"]
         if vcodec == "h264_nvenc":
-            cmd.extend(["-hwaccel", "cuda"])
+            cmd.extend(["-hwaccel", "cuda", "-hwaccel_device", selected_gpu_ids[0]])
         cmd.extend([
             "-i", input_file,
             "-i", audio_file,
@@ -85,7 +89,7 @@ def execute_ffmpeg_video_export(
             scale_filter = get_resolution_scale_filter(resolution)
             cmd.extend(["-vf", scale_filter, "-c:v", vcodec])
             if vcodec == "h264_nvenc":
-                cmd.extend(["-preset", "p4", "-tune", "hq"])
+                cmd.extend(["-gpu", selected_gpu_ids[0], "-preset", "p4", "-tune", "hq"])
             if video_bitrate:
                 cmd.extend(["-b:v", video_bitrate])
 

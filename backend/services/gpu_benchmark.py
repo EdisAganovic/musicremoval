@@ -137,7 +137,7 @@ def prepare_benchmark_audio(source_file=None, target_duration=30.0, output_dir=N
     return out_wav, output_dir
 
 
-def run_gpu_benchmark(source_file=None, test_duration=0, batch_sizes_to_test=(1, 2, 4, 8), apply_results=False, status_callback=None, model_id="tiger"):
+def run_gpu_benchmark(source_file=None, test_duration=0, batch_sizes_to_test=(1, 2, 4, 8), apply_results=False, status_callback=None, model_id="tiger", persist_results=True):
     # Use the same GPU job lock and model-cache lifecycle as separation workers,
     # so a benchmark waits for active processing before measuring throughput.
     from services.gpu_execution import serialized_gpu_job
@@ -146,10 +146,11 @@ def run_gpu_benchmark(source_file=None, test_duration=0, batch_sizes_to_test=(1,
         source_file=source_file, test_duration=test_duration,
         batch_sizes_to_test=batch_sizes_to_test, apply_results=apply_results,
         status_callback=status_callback, model_id=model_id,
+        persist_results=persist_results,
     )
 
 
-def _run_gpu_benchmark(source_file=None, test_duration=0, batch_sizes_to_test=(1, 2, 4, 8), apply_results=False, status_callback=None, model_id="tiger"):
+def _run_gpu_benchmark(source_file=None, test_duration=0, batch_sizes_to_test=(1, 2, 4, 8), apply_results=False, status_callback=None, model_id="tiger", persist_results=True):
     """
     Executes benchmark across all available GPUs and batch sizes for the selected model.
     Supports tiger and all exact Roformer / MDX23C checkpoint IDs.
@@ -167,8 +168,12 @@ def _run_gpu_benchmark(source_file=None, test_duration=0, batch_sizes_to_test=(1
         _set_benchmark_status(running=False, error=err, current_step="Failed", results=None)
         raise RuntimeError(err)
 
-    dev_count = torch.cuda.device_count()
-    device_strings = [f"cuda:{i}" for i in range(dev_count)]
+    # CLI overrides keep physical indices and can select GPU 1 alone.
+    from modules.module_cuda import get_available_cuda_devices
+    device_strings = [device for device in get_available_cuda_devices()
+                      if str(device).startswith("cuda:")]
+    if not device_strings:
+        raise RuntimeError("No CUDA GPUs selected for benchmarking.")
 
     _set_benchmark_status(running=True, progress=5, current_step=f"Preparing test audio clip for {model_id}...", results=None, error=None)
     if status_callback:
@@ -405,7 +410,8 @@ def _run_gpu_benchmark(source_file=None, test_duration=0, batch_sizes_to_test=(1
             print(f"  Recommended Synchronous Workload Split: {optimal_split}")
 
         from modules.module_cuda import record_benchmark_result
-        record_benchmark_result(results)
+        if persist_results:
+            record_benchmark_result(results)
 
         if apply_results:
             apply_benchmark_settings(results, model_id=model_id)

@@ -106,7 +106,7 @@ backend/
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                         USER INPUT                                      │
-│    CLI: main.py separate --file OR web UI upload                       │
+│    CLI: main.py separate --file --output OR web UI upload              │
 └─────────────────────────────────────────────────────────────────────────┘
                                     │
                                     ▼

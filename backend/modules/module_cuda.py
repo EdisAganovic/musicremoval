@@ -9,11 +9,14 @@ import json
 import subprocess
 import threading
 import time
+from contextlib import contextmanager
+from copy import deepcopy
 from functools import wraps
 from colorama import Fore, Style
 
 NVIDIA_CONFIG_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "data", "nvidia.json"))
 _CONFIG_LOCK = threading.RLock()
+_INVOCATION_OVERRIDES = []
 
 
 def _write_config(config):
@@ -100,8 +103,118 @@ def determine_nvenc_capabilities(gpu_name: str, vram_gb: float) -> dict:
     }
 
 
-@_locked
-def detect_and_save_nvidia_info() -> dict:
+def _apply_invocation_overrides(cfg: dict) -> dict:
+    """Applies active invocation-local GPU/batch/split overrides without mutating disk config."""
+    if not _INVOCATION_OVERRIDES:
+        return cfg
+
+    override = _INVOCATION_OVERRIDES[-1]
+    out = deepcopy(cfg)
+
+    if override.get("force_cpu"):
+        out["cuda_available"] = False
+        out["gpu_name"] = "CPU"
+        out["vram_gb"] = 0.0
+        out["device_count"] = 0
+        out["devices"] = []
+        out["nvenc_engines"] = 0
+        out["optimal_chunks"] = 1
+        out["supports_av1_nvenc"] = False
+        out["supports_hevc_nvenc"] = False
+        out["supports_h264_nvenc"] = False
+        return out
+
+    devices = list(out.get("devices", []))
+    by_dev = {d.get("device_str", f"cuda:{d.get('id')}"): d for d in devices}
+
+    selected_order = override.get("devices")
+    if selected_order is not None:
+        selected = []
+        for dev_str in selected_order:
+            if dev_str not in by_dev:
+                avail = ", ".join(sorted(by_dev.keys())) or "none"
+                raise ValueError(f"Requested GPU '{dev_str}' is unavailable. Detected CUDA devices: {avail}")
+            selected.append(by_dev[dev_str])
+        devices = selected
+        out["devices"] = devices
+        out["device_count"] = len(devices)
+        out["cuda_available"] = bool(devices)
+
+    load_split = override.get("load_split")
+    if load_split is not None and devices:
+        for d in devices:
+            dev_str = d.get("device_str", f"cuda:{d.get('id')}")
+            if dev_str in load_split:
+                d["load_percent"] = float(load_split[dev_str])
+    elif selected_order is not None and devices:
+        weights = [max(0.0, float(d.get("load_percent") or d.get("vram_gb") or 1.0)) for d in devices]
+        total_w = sum(weights)
+        if total_w <= 0:
+            weights = [1.0] * len(devices)
+            total_w = float(len(devices))
+        for d, w in zip(devices, weights):
+            d["load_percent"] = (w / total_w) * 100.0
+
+    batch_overrides = override.get("batch_sizes") or {}
+    model_batch_overrides = override.get("model_batch_sizes") or {}
+    for d in devices:
+        dev_str = d.get("device_str", f"cuda:{d.get('id')}")
+        if dev_str in batch_overrides:
+            bs_val = max(1, int(batch_overrides[dev_str]))
+            d["batch_size"] = bs_val
+            # Ensure model-specific lookups also respect explicit per-GPU CLI batch override.
+            m_sizes = d.setdefault("model_batch_sizes", {})
+            for m_key in list(m_sizes.keys()):
+                m_sizes[m_key] = bs_val
+        if dev_str in model_batch_overrides:
+            m_sizes = d.setdefault("model_batch_sizes", {})
+            for m_id, bs_val in model_batch_overrides[dev_str].items():
+                m_sizes[str(m_id)] = max(1, int(bs_val))
+
+    if devices:
+        primary = devices[0]
+        for field in (
+            "gpu_name", "vram_gb", "nvenc_engines", "optimal_chunks",
+            "supports_av1_nvenc", "supports_hevc_nvenc", "supports_h264_nvenc", "batch_size"
+        ):
+            if field in primary:
+                out[field] = primary[field]
+
+    return out
+
+
+def invocation_gpu_overrides(devices=None, load_split=None, batch_sizes=None, model_batch_sizes=None, force_cpu=False):
+    """
+    Context manager that applies invocation-local GPU, workload split, and batch size overrides
+    without modifying data/nvidia.json on disk.
+    """
+    @contextmanager
+    def _ctx():
+        frame = {
+            "force_cpu": bool(force_cpu),
+            "devices": list(devices) if devices is not None else None,
+            "load_split": dict(load_split) if load_split is not None else None,
+            "batch_sizes": {str(k): max(1, int(v)) for k, v in batch_sizes.items()} if batch_sizes is not None else None,
+            "model_batch_sizes": {
+                str(dev): {str(mid): max(1, int(bs)) for mid, bs in m_map.items()}
+                for dev, m_map in model_batch_sizes.items()
+            } if model_batch_sizes is not None else None,
+        }
+        with _CONFIG_LOCK:
+            _INVOCATION_OVERRIDES.append(frame)
+        try:
+            yield frame
+        finally:
+            with _CONFIG_LOCK:
+                if _INVOCATION_OVERRIDES and _INVOCATION_OVERRIDES[-1] is frame:
+                    _INVOCATION_OVERRIDES.pop()
+                elif frame in _INVOCATION_OVERRIDES:
+                    _INVOCATION_OVERRIDES.remove(frame)
+
+    return _ctx()
+
+
+def _detect_and_save_real_nvidia_info() -> dict:
     """
     Detects all active NVIDIA GPU details (multi-GPU aware) and writes them to data/nvidia.json.
     """
@@ -219,9 +332,19 @@ def detect_and_save_nvidia_info() -> dict:
 
 
 @_locked
-def get_nvidia_config() -> dict:
+def detect_and_save_nvidia_info() -> dict:
     """
-    Reads cached nvidia.json or detects on the fly if missing.
+    Detects all active NVIDIA GPU details (multi-GPU aware) and writes them to data/nvidia.json.
+    Returns an invocation-overridden view when CLI invocation overrides are active.
+    """
+    info = _detect_and_save_real_nvidia_info()
+    return _apply_invocation_overrides(info)
+
+
+@_locked
+def get_real_nvidia_config() -> dict:
+    """
+    Reads cached nvidia.json or detects on the fly if missing, ignoring invocation overrides.
     """
     if os.path.exists(NVIDIA_CONFIG_PATH):
         try:
@@ -235,14 +358,34 @@ def get_nvidia_config() -> dict:
                 return _with_load_defaults(cfg)
         except Exception:
             pass
-    return detect_and_save_nvidia_info()
+    return _detect_and_save_real_nvidia_info()
+
+
+@_locked
+def get_nvidia_config() -> dict:
+    """
+    Reads cached nvidia.json or detects on the fly if missing, applying any active
+    invocation-local GPU overrides.
+    """
+    cfg = get_real_nvidia_config()
+    return _apply_invocation_overrides(cfg)
 
 
 def get_gpu_batch_size(device_str: str, default: int = 4, model_id: str = None) -> int:
     """
     Returns configured batch size for a given device string (e.g. 'cuda:0' or 'cuda:1').
-    If model_id is specified, looks up device's model_batch_sizes with fallback to legacy batch_size.
+    Respects active invocation-local overrides first, then device model_batch_sizes, then legacy batch_size.
     """
+    with _CONFIG_LOCK:
+        if _INVOCATION_OVERRIDES:
+            override = _INVOCATION_OVERRIDES[-1]
+            m_ov = (override.get("model_batch_sizes") or {}).get(device_str)
+            if model_id and isinstance(m_ov, dict) and str(model_id) in m_ov:
+                return max(1, int(m_ov[str(model_id)]))
+            b_ov = (override.get("batch_sizes") or {}).get(device_str)
+            if b_ov is not None:
+                return max(1, int(b_ov))
+
     cfg = get_nvidia_config()
     for d in cfg.get("devices", []):
         if d.get("device_str") == device_str or f"cuda:{d.get('id')}" == device_str:
@@ -261,11 +404,28 @@ def get_gpu_batch_size(device_str: str, default: int = 4, model_id: str = None) 
 def set_gpu_batch_size(device_str: str, batch_size: int, model_id: str = None) -> dict:
     """
     Updates and persists batch size for a given GPU device in data/nvidia.json.
+    When an invocation-local override is active, updates ONLY the active override in memory.
     When model_id is provided, updates ONLY model_batch_sizes for that model_id.
     """
+    valid_batch = max(1, int(batch_size))
+    if _INVOCATION_OVERRIDES:
+        override = _INVOCATION_OVERRIDES[-1]
+        if model_id:
+            m_ov = override.get("model_batch_sizes")
+            if m_ov is None:
+                m_ov = {}
+                override["model_batch_sizes"] = m_ov
+            m_ov.setdefault(str(device_str), {})[str(model_id)] = valid_batch
+        else:
+            b_ov = override.get("batch_sizes")
+            if b_ov is None:
+                b_ov = {}
+                override["batch_sizes"] = b_ov
+            b_ov[str(device_str)] = valid_batch
+        return get_nvidia_config()
+
     cfg = get_nvidia_config()
     updated = False
-    valid_batch = max(1, int(batch_size))
     for d in cfg.get("devices", []):
         if d.get("device_str") == device_str or f"cuda:{d.get('id')}" == device_str:
             if model_id:
@@ -291,7 +451,7 @@ def record_benchmark_result(result: dict) -> dict:
     Every result contains: model_id, timestamp, device_results, optimal_split.
     """
     model_id = str(result.get("model_id") or "tiger")
-    cfg = get_nvidia_config()
+    cfg = get_real_nvidia_config()
     history = cfg.setdefault("benchmark_history", {})
     if not isinstance(history, dict):
         history = {}
@@ -319,7 +479,7 @@ def get_benchmark_history(model_id: str = None) -> dict:
     """
     Returns top-level benchmark_history map or for a specific model_id.
     """
-    cfg = get_nvidia_config()
+    cfg = get_real_nvidia_config()
     history = cfg.get("benchmark_history", {})
     if not isinstance(history, dict):
         return {}
@@ -331,7 +491,7 @@ def get_benchmark_history(model_id: str = None) -> dict:
 @_locked
 def set_gpu_load_split(load_split: dict) -> dict:
     """Save one complete split so all percentages change together."""
-    cfg = get_nvidia_config()
+    cfg = get_real_nvidia_config()
     devices = cfg.get("devices", [])
     keys = {d.get("device_str", f"cuda:{d.get('id')}") for d in devices}
     if not devices or not isinstance(load_split, dict) or set(load_split) != keys:

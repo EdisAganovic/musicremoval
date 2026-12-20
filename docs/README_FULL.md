@@ -345,33 +345,20 @@ This gives you:
 
 ### Command Line Interface
 
-#### Download from YouTube
-
-```bash
-# Download audio (default: video)
-python main.py download "https://youtube.com/watch?v=..."
-
-# Download with custom filename
-python main.py download "https://youtube.com/watch?v=..." "MyVideo.mp4"
-
-# Download and auto-separate vocals
-python main.py download "https://youtube.com/watch?v=..." --separate
-```
-
-#### Separate Vocals
+`main.py` is a standalone separation CLI (no web server, no downloader). YouTube downloads are done from the web UI's Downloader tab. Every processing command needs an output folder. See [CLI.md](CLI.md) for all commands and options.
 
 ```bash
 # Single file
-python main.py separate --file "path/to/video.mp4"
+python main.py separate --file "path/to/video.mp4" --output "path/to/results"
 
 # Process entire folder
-python main.py separate --folder "path/to/music_folder"
+python main.py separate --folder "path/to/music_folder" --output "path/to/results"
 
 # Limit to first 30 seconds (preview)
-python main.py separate --file "song.mp3" --duration 30
+python main.py separate --file "song.mp3" --output "path/to/results" --duration 30
 
 # Keep temporary files (debugging)
-python main.py separate --file "video.mp4" --temp
+python main.py separate --file "video.mp4" --output "path/to/results" --keep-temp
 ```
 
 ### Web Interface

@@ -430,15 +430,29 @@ def convert_audio_with_ffmpeg(input_path, output_path, codec=None, normalize_aud
         return False
 
 _NVENC_H264_AVAILABLE = None
+_NVENC_H264_DEVICE = None
+
+
+def get_nvenc_device_ids():
+    """Return selected physical CUDA indices, including a single nonzero GPU."""
+    from modules.module_cuda import get_available_cuda_devices
+    return [str(device).split(":", 1)[1]
+            for device in get_available_cuda_devices()
+            if str(device).startswith("cuda:")]
 
 def check_nvenc_h264_support():
     """
     Checks if h264_nvenc encoder is available and functioning with FFmpeg.
     Caches the result to avoid repeating test encodes.
     """
-    global _NVENC_H264_AVAILABLE
-    if _NVENC_H264_AVAILABLE is not None:
+    global _NVENC_H264_AVAILABLE, _NVENC_H264_DEVICE
+    devices = get_nvenc_device_ids()
+    if not devices:
+        return False
+    device = devices[0]
+    if _NVENC_H264_AVAILABLE is not None and _NVENC_H264_DEVICE == device:
         return _NVENC_H264_AVAILABLE
+    _NVENC_H264_DEVICE = device
 
     if not FFMPEG_EXE or not os.path.exists(FFMPEG_EXE):
         _NVENC_H264_AVAILABLE = False
@@ -458,6 +472,7 @@ def check_nvenc_h264_support():
             "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.04",
             "-frames:v", "1",
             "-c:v", "h264_nvenc",
+            "-gpu", device,
             "-f", "null", "-"
         ]
         test_run = tracked_run(test_cmd, capture_output=True, text=True, encoding='utf-8', errors='replace')
@@ -571,14 +586,13 @@ def execute_super_keyframe_nvenc_export(
     concat_list_path = os.path.join(temp_chunk_dir, "concat_list.txt")
     chunk_paths = [os.path.join(temp_chunk_dir, f"part_{i:03d}.mp4") for i in range(actual_chunks)]
     try:
-        from modules.module_cuda import get_available_cuda_devices
-        cuda_devs = get_available_cuda_devices()
+        cuda_devs = get_nvenc_device_ids()
+        if not cuda_devs:
+            return False
 
         def build_chunk_cmd(chunk_idx, start_time, duration_limit, out_path):
             # Select target GPU for this chunk
-            gpu_id = 0
-            if len(cuda_devs) > 1:
-                gpu_id = chunk_idx % len(cuda_devs)
+            gpu_id = cuda_devs[chunk_idx % len(cuda_devs)]
 
             cmd = [
                 FFMPEG_EXE, "-loglevel", "error", "-y",
