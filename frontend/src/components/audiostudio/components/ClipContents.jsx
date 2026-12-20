@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { trackClips } from '../utils/clipEdits';
+import { trackClips, clipSilenceRegions } from '../utils/clipEdits';
 import { useLanguage } from '../../../i18n/LanguageContext';
 
 function ClipWave({ clip, peaks, color, buffer }) {
@@ -50,10 +50,12 @@ function ClipWave({ clip, peaks, color, buffer }) {
   return <canvas ref={ref} className="absolute bottom-0 h-[calc(100%-22px)] pointer-events-none" />;
 }
 
-export function ClipContents({ track, duration, sourceDuration, peaks, buffers, editor }) {
+export function ClipContents({ track, duration, peaks, buffers, editor }) {
   const { t } = useLanguage();
-  const clips = trackClips(track, sourceDuration);
-  return clips.map(clip => {
+  const clips = trackClips(track, editor.sourceDurationFor(track));
+  // Legacy tracks still draw their silence as track cuts; clip tracks keep it on the clips.
+  const silence = Array.isArray(track.clips) ? clips.flatMap(clipSilenceRegions) : [];
+  return [...clips.map(clip => {
     const selected = editor.selectedClip?.trackId === track.id && editor.selectedClip?.clipId === clip.id;
     return <div key={clip.id} className={`studio-audio-clip ${selected ? 'studio-audio-clip-selected' : ''}`}
       style={{ left: `${clip.start / duration * 100}%`, width: `${clip.duration / duration * 100}%`, '--clip-color': track.color || '#60a5fa' }}>
@@ -72,5 +74,14 @@ export function ClipContents({ track, duration, sourceDuration, peaks, buffers, 
         <div className="absolute inset-y-0 right-0 bg-white/15" style={{ width: `${Math.min(50, (clip.fade_out_ms || 0) / 10 / clip.duration)}%`, clipPath: 'polygon(100% 0, 100% 100%, 0 100%)' }} />
       </div>}
     </div>;
-  });
+  }), ...silence.map((region, index) => (
+    <div key={`silence_${region.id}_${index}`} className="studio-clip-silence"
+      style={{ left: `${region.start / duration * 100}%`, width: `${(region.end - region.start) / duration * 100}%` }}
+      title={t('st.clips.silencedTitle')}>
+      <button type="button" onMouseDown={e => e.stopPropagation()}
+        onClick={e => { e.stopPropagation(); editor.removeSilence(track.id, region.clipId, region.id); }}>
+        {t('st.clips.removeSilence')}
+      </button>
+    </div>
+  ))];
 }

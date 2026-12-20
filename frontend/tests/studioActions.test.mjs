@@ -75,20 +75,21 @@ function setup({ post = async () => ({ data: {} }) } = {}) {
     return node.type === type ? node.props : find(node.props?.children, type);
   }
   return {
-    header: find(tree, 'DAWHeader'), modals: find(tree, 'StudioModals'),
+    header: find(tree, 'DAWHeader'), modals: find(tree, 'StudioModals'), render: find(tree, 'RenderModal'),
     controls: find(tree, 'TrackLaneControls'), calls, project,
     current: () => refs[0].current,
   };
 }
 
-test('manual save and video remux use backend route contracts', async () => {
-  const app = setup({ post: async () => ({ data: { video_url: '/mix.mp4', filename: 'mix.mp4' } }) });
+test('manual save uses save-state and Render flushes pending edits first', async () => {
+  const app = setup();
   await app.header.saveProjectManual();
-  await app.header.handleRemuxVideo();
-  assert.deepEqual(app.calls.map(([method, url]) => [method, url]), [
-    ['POST', 'http://backend/api/project/A/save-state'],
-    ['POST', 'http://backend/api/project/A/mux-video'],
-  ]);
+  assert.deepEqual(app.calls.map(([method, url]) => [method, url]), [['POST', 'http://backend/api/project/A/save-state']]);
+  assert.equal(typeof app.header.onRender, 'function');
+  app.controls.toggleMute('voice');
+  await app.render.flush();
+  assert.deepEqual(app.calls.map(([, url]) => url).slice(1), ['http://backend/api/project/A/save-state']);
+  assert.ok('time_cuts' in app.calls[1][2].tracks[0], 'cut-time list is always saved so undo can clear it');
 });
 
 test('autosave is flushed before rendering a mix', async () => {

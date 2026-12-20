@@ -121,3 +121,28 @@ test('group clipboard paste preserves source order and inserts the same time on 
     assert.equal(track.timeline_duration, 12);
   }
 });
+
+test('a click without real movement leaves tracks unchanged and commits nothing', () => {
+  const app = setup();
+  app.render().setSelectedTracks(['voice', 'music']);
+  const before = app.current().tracks;
+  const clip = app.render().selectedTracks && edits.trackClips(before[0], 10)[0];
+  app.render().drag(app.dragEvent(40), 'voice', clip);
+  app.listeners.get('mousemove')({ clientX: 40 });
+  app.listeners.get('mouseup')();
+  assert.equal(app.commits.length, 0);
+  assert.equal(app.current().tracks, before);
+});
+
+test('clip selection can be cleared and silence removed from clip tracks', () => {
+  const app = setup();
+  app.render().splitAt('voice', 4);
+  const clips = app.current().tracks[0].clips.map(c => ({ ...c, source_cuts: [{ id: 's', start: 1, end: 2 }] }));
+  app.render().selectClip('voice', clips[0].id);
+  assert.ok(app.render().selectedClip);
+  app.render().clearClipSelection();
+  assert.equal(app.render().selectedClip, null);
+  app.current().tracks[0] = { ...app.current().tracks[0], clips };
+  app.render().removeSilence('voice', clips[0].id, 's');
+  assert.deepEqual(app.commits.at(-1)[0].clips.map(c => c.source_cuts.length), [0, 1]);
+});

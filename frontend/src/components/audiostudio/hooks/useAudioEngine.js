@@ -5,7 +5,9 @@ import { makeHannCurve, generatePeaks } from "../utils/audioMath";
 import { SILENT_LEVELS, readStereoLevels } from "../utils/channelLevels";
 import { scheduleClips } from "../utils/scheduleClips.js";
 
-export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isActive = true }) {
+export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isActive = true, videoTimeRef = null }) {
+  // Timeline time -> original video time (differs once time was cut out).
+  const toVideoTime = useCallback((t) => (videoTimeRef?.current ? videoTimeRef.current(t) : t), [videoTimeRef]);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(30);
@@ -343,11 +345,11 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
 
     if (videoRef.current) {
       videoRef.current.pause();
-      videoRef.current.currentTime = pauseOffsetRef.current;
+      videoRef.current.currentTime = toVideoTime(pauseOffsetRef.current);
     }
 
     vuLevelsRef.current = SILENT_LEVELS;
-  }, [stopAllSources, videoRef]);
+  }, [toVideoTime, stopAllSources, videoRef]);
 
   // Stop Playback
   const stopPlayback = useCallback(() => {
@@ -368,11 +370,11 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
 
     if (videoRef.current) {
       videoRef.current.pause();
-      videoRef.current.currentTime = 0;
+      videoRef.current.currentTime = toVideoTime(0);
     }
 
     vuLevelsRef.current = SILENT_LEVELS;
-  }, [stopAllSources, videoRef]);
+  }, [toVideoTime, stopAllSources, videoRef]);
 
   useEffect(() => {
     if (isActive) return;
@@ -420,7 +422,7 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
         pauseOffsetRef.current = region.start;
         currentTimeRef.current = region.start;
         setCurrentTime(region.start);
-        if (videoRef.current) videoRef.current.currentTime = region.start;
+        if (videoRef.current) videoRef.current.currentTime = toVideoTime(region.start);
       }
       return;
     }
@@ -432,7 +434,7 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
         currentTimeRef.current = 0;
         setCurrentTime(0);
         lastReactTimeUpdateRef.current = performance.now();
-        if (videoRef.current) videoRef.current.currentTime = 0;
+        if (videoRef.current) videoRef.current.currentTime = toVideoTime(0);
         // The audio sources have ended: schedule them again so the loop is audible
         if (startPlaybackRef.current) {
           startPlaybackRef.current(lastTracksRef.current);
@@ -447,6 +449,12 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
       }
     } else {
       currentTimeRef.current = current;
+      // Jump the video over cut-out parts so it stays in sync with the edited audio.
+      const video = videoRef.current;
+      if (video && !video.paused) {
+        const want = toVideoTime(current);
+        if (Math.abs(video.currentTime - want) > 0.25) video.currentTime = want;
+      }
       const nowMs = performance.now();
       if (nowMs - lastReactTimeUpdateRef.current >= 66) {
         setCurrentTime(current);
@@ -471,7 +479,7 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
     if (updatePlayheadRef.current) {
       animationFrameRef.current = requestAnimationFrame(updatePlayheadRef.current);
     }
-  }, [getProjectDuration, isLoopingRef, pausePlayback, videoRef]);
+  }, [toVideoTime, getProjectDuration, isLoopingRef, pausePlayback, videoRef]);
 
   useEffect(() => {
     updatePlayheadRef.current = updatePlayhead;
@@ -524,7 +532,7 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
     });
 
     if (videoRef.current) {
-      videoRef.current.currentTime = offset;
+      videoRef.current.currentTime = toVideoTime(offset);
       videoRef.current.play().catch(() => {});
     }
 
@@ -534,7 +542,7 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
     if (updatePlayheadRef.current) {
       animationFrameRef.current = requestAnimationFrame(updatePlayheadRef.current);
     }
-  }, [isActive, initAudioEngine, stopAllSources, applyCutsAutomationToGainNode, videoRef]);
+  }, [toVideoTime, isActive, initAudioEngine, stopAllSources, applyCutsAutomationToGainNode, videoRef]);
 
   useEffect(() => {
     startPlaybackRef.current = startPlayback;
@@ -562,7 +570,7 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
     setCurrentTime(clampedTime);
 
     if (videoRef.current) {
-      videoRef.current.currentTime = clampedTime;
+      videoRef.current.currentTime = toVideoTime(clampedTime);
     }
 
     if (isPlayingRef.current && tracks) {
@@ -570,7 +578,7 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
     } else if (tracks) {
       syncWebAudioGains(tracks);
     }
-  }, [getProjectDuration, startPlayback, syncWebAudioGains, videoRef]);
+  }, [toVideoTime, getProjectDuration, startPlayback, syncWebAudioGains, videoRef]);
 
   // Set Track Pan
   const setTrackPan = useCallback((trackId, pan) => {

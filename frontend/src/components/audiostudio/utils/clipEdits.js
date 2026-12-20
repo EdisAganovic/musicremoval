@@ -26,11 +26,38 @@ export function trackClips(track, sourceDuration) {
     source_duration: duration, start: 0, duration, fade_in_ms: 0, fade_out_ms: 0,
     source_cuts: (track.cuts || []).filter((c) => !c.deleted && c.cut_type !== 'delete') }];
   for (const cut of track.cuts || []) {
-    if (cut.deleted || cut.cut_type === 'delete') clips = deleteClipRange(clips, cut.start, cut.end, false, 0);
+    if (!(cut.deleted || cut.cut_type === 'delete')) continue;
+    const start = Math.min(cut.start, cut.end);
+    const end = Math.max(cut.start, cut.end);
+    clips = deleteClipRange(clips, start, end, false, 0).map((c) => {
+      // Legacy playback faded around deleted regions (default 100 ms); keep that
+      // on the new clip edges so converting a track does not introduce clicks.
+      if (Math.abs(clipEnd(c) - start) < 0.000001) return { ...c, fade_out_ms: Math.min(10000, Math.round(cut.fade_out_ms ?? 100)) };
+      if (Math.abs(c.start - end) < 0.000001) return { ...c, fade_in_ms: Math.min(10000, Math.round(cut.fade_in_ms ?? 100)) };
+      return c;
+    });
   }
   // Virtual legacy clips are reconstructed on render; stable IDs let a click or
-  // drag find the same segment when the edit is committed.
-  return clips.map(c => ({ ...c, id: `legacy_${track.id}_${c.source_start}_${c.duration}` }));
+  // drag find the same segment when the edit is committed. The source offset is
+  // unique per legacy segment and does not depend on the (possibly still loading)
+  // source duration.
+  return clips.map(c => ({ ...c, id: `legacy_${track.id}_${c.source_start}` }));
+}
+
+// Silence stored on a clip (source time) as timeline regions inside that clip.
+export function clipSilenceRegions(clip) {
+  return (clip.source_cuts || []).flatMap((cut) => {
+    const from = Math.min(cut.start, cut.end) - clip.source_start + clip.start;
+    const to = Math.max(cut.start, cut.end) - clip.source_start + clip.start;
+    const start = Math.max(clip.start, from);
+    const end = Math.min(clipEnd(clip), to);
+    return end - start > 0.000001 ? [{ id: cut.id, clipId: clip.id, start, end }] : [];
+  });
+}
+
+export function removeSourceCut(clips, clipId, cutId) {
+  return clips.map((c) => c.id === clipId && (c.source_cuts || []).some((cut) => cut.id === cutId)
+    ? { ...c, source_cuts: c.source_cuts.filter((cut) => cut.id !== cutId) } : c);
 }
 
 export function trimClip(clip, edge, delta) {
@@ -64,4 +91,46 @@ export function clipFade(clip, elapsed) {
   if (fadeIn > 0 && elapsed < fadeIn) return 0.5 * (1 - Math.cos(Math.PI * Math.max(0, elapsed) / fadeIn));
   if (fadeOut > 0 && elapsed > length - fadeOut) return 0.5 * (1 - Math.cos(Math.PI * Math.max(0, length - elapsed) / fadeOut));
   return 1;
+}
+
+// Cut-time edits live on every track as `time_cuts` (ordered, each range in the
+// timeline as it was when cut). The longest list wins: tracks added later have none.
+export function projectTimeCuts(tracks) {
+  return (tracks || []).reduce((best, t) => (t.time_cuts?.length || 0) > best.length ? t.time_cuts : best, []);
+}
+
+// Source ranges that survive the cuts, in playback order (mirrors backend keep_segments).
+export function keepSegments(cuts, total = Number.MAX_SAFE_INTEGER) {
+  let segments = [[0, total]];
+  for (const cut of cuts || []) {
+    const a = Math.min(cut.start, cut.end);
+    const b = Math.max(cut.start, cut.end);
+    if (b - a < 0.001) continue;
+    const out = [];
+    let t = 0;
+    for (const [s, e] of segments) {
+      const length = e - s;
+      const lo = Math.max(a, t);
+      const hi = Math.min(b, t + length);
+      if (hi <= lo) out.push([s, e]);
+      else {
+        if (lo > t) out.push([s, s + (lo - t)]);
+        if (hi < t + length) out.push([s + (hi - t), e]);
+      }
+      t += length;
+    }
+    segments = out.filter(([s, e]) => e - s > 0.0005);
+  }
+  return segments;
+}
+
+// Where the original video should be when the edited timeline is at `time`.
+export function sourceTimeAt(cuts, time) {
+  if (!cuts?.length) return time;
+  let t = 0;
+  for (const [s, e] of keepSegments(cuts)) {
+    if (time < t + (e - s)) return s + (time - t);
+    t += e - s;
+  }
+  return time;
 }

@@ -62,6 +62,12 @@ router = APIRouter(prefix="/api/project", tags=["audio_project"])
 # PYDANTIC SCHEMAS
 # -------------------------------------------------------------
 
+class TimeCut(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+    start: float = Field(ge=0)
+    end: float = Field(ge=0)
+
+
 class TrackState(BaseModel):
     # Asset locations and generated metadata belong to the server. Ignore those
     # fields in legacy full-track payloads rather than persisting client paths.
@@ -76,6 +82,8 @@ class TrackState(BaseModel):
     cuts: list[RegionCut] = []
     clips: list[AudioClip] | None = None
     timeline_duration: float | None = Field(default=None, ge=0)
+    # Cut-time edits (remove time from every stem and the video), in edit order.
+    time_cuts: list[TimeCut] | None = None
 
 
 class ProjectSaveRequest(BaseModel):
@@ -716,6 +724,23 @@ async def render_mix(project_id: str):
         "mixdown_aac": f"/projects/{project_id}/master_mixdown.aac",
         "filename": "master_mixdown.wav"
     }
+
+
+@router.post("/{project_id}/render")
+async def render_project(project_id: str):
+    """Start rendering the mix as MP3 (and MP4 with the video cut to match)."""
+    load_project_json(project_id)  # 404 for unknown projects
+    from services.studio_render import start_render
+    return {"job_id": start_render(project_id)}
+
+
+@router.get("/render/{job_id}")
+async def render_status(job_id: str):
+    from services.studio_render import get_job
+    job = get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Unknown render job")
+    return job
 
 
 # -------------------------------------------------------------

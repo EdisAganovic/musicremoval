@@ -10,7 +10,7 @@ import {
   Mic,
   Save,
   Download,
-  Video,
+  Clapperboard,
   Trash2,
   ChevronDown,
   Layers,
@@ -34,9 +34,9 @@ export function DAWHeader({
   isRendering,
   renderProgress,
   handleExportMix,
-  handleRemuxVideo,
   passRunning,
   onBatchExports,
+  onRender,
   history = [],
   historyIdx = -1,
   jumpToHistory,
@@ -247,28 +247,25 @@ export function DAWHeader({
           <button
             onClick={handleExportMix}
             disabled={isRendering}
-            className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition shadow-md shadow-blue-500/20"
+            className="px-3 py-1.5 bg-[#11192e] hover:bg-white/5 border border-gray-700/80 disabled:opacity-50 text-gray-200 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition"
             title={t("st.header.exportMixTitle")}
-            data-variant="primary"
           >
             <Download className="w-3.5 h-3.5" />
             <span>{isRendering ? renderProgress || t("st.header.rendering") : t("st.header.exportMix")}</span>
           </button>
           <InfoHint topic="exportMix" />
 
-          {/* Remux Video */}
-          {activeProject.video_file && (
-            <button
-              onClick={handleRemuxVideo}
-              disabled={isRendering}
-              className="px-3 py-1.5 bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition shadow-md shadow-purple-500/20"
-              title={t("st.header.remuxVideoTitle")}
-            >
-              <Video className="w-3.5 h-3.5" />
-              <span>{t("st.header.remuxVideo")}</span>
-            </button>
-          )}
-          {activeProject.video_file && <InfoHint topic="remux" />}
+          {/* One Render: MP3 + MP4 with the video cut to match */}
+          <button
+            onClick={onRender}
+            disabled={isRendering}
+            className="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition shadow-md shadow-blue-500/20"
+            title={t("st.render.buttonTitle")}
+            data-variant="primary"
+          >
+            <Clapperboard className="w-3.5 h-3.5" />
+            <span>{t("st.render.button")}</span>
+          </button>
         </div>
       )}
     </header>

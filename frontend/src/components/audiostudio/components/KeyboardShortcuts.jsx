@@ -8,7 +8,7 @@ const groups = [
   ]],
   ['editing', [
     ['V', 'select'], ['C', 'scissors'], ['S', 'split'], ['Z', 'silence'],
-    ['Delete / Backspace / X', 'delete'], ['Shift+Delete', 'ripple'],
+    ['Delete / Backspace / X', 'delete'], ['Shift+Delete', 'cutTime'],
     ['Ctrl+C', 'copy'], ['Ctrl+X', 'cut'], ['Ctrl+V', 'paste'],
     ['Ctrl+Z', 'undo'], ['Ctrl+Y / Ctrl+Shift+Z', 'redo'], ['Esc', 'clear'],
   ]],

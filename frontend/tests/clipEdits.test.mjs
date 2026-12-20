@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { trackClips, splitClips, deleteClipRange, trimClip, copyClipRange, pasteClipRange, clipFade } from '../src/components/audiostudio/utils/clipEdits.js';
+import { trackClips, splitClips, deleteClipRange, trimClip, copyClipRange, pasteClipRange, clipFade, clipSilenceRegions, removeSourceCut } from '../src/components/audiostudio/utils/clipEdits.js';
 
 const original = () => trackClips({ id: 'voice' }, 10);
 
@@ -52,4 +52,45 @@ test('edge fades start and end at zero, preserve the body and clamp on short cli
   assert.equal(clipFade(clip, .005), 1);
   assert.equal(clipFade(clip, .01), 0);
   assert.ok(Math.abs(clipFade(clip, .0025) - .5) < 1e-8);
+});
+
+test('legacy deleted-cut fades move onto the new clip edges', () => {
+  const clips = trackClips({ id: 'voice', cuts: [{ id: 'd', start: 2, end: 4, cut_type: 'delete', fade_out_ms: 80, fade_in_ms: 120 }] }, 10);
+  assert.deepEqual(clips.map(c => [c.start, c.duration, c.fade_in_ms, c.fade_out_ms]), [[0, 2, 0, 80], [4, 6, 120, 0]]);
+  const defaults = trackClips({ id: 'voice', cuts: [{ id: 'd', start: 2, end: 4, deleted: true }] }, 10);
+  assert.deepEqual(defaults.map(c => [c.fade_in_ms, c.fade_out_ms]), [[0, 100], [100, 0]]);
+});
+
+test('legacy clip ids do not depend on the fallback source duration', () => {
+  const track = { id: 'voice', cuts: [{ id: 'd', start: 2, end: 4, cut_type: 'delete' }] };
+  assert.deepEqual(trackClips(track, 10).map(c => c.id), trackClips(track, 30).map(c => c.id));
+});
+
+test('clip silence maps to timeline regions inside the clip and can be removed', () => {
+  const clip = { id: 'c', start: 5, source_start: 2, duration: 4, source_cuts: [{ id: 's', start: 3, end: 4 }, { id: 'far', start: 20, end: 21 }] };
+  assert.deepEqual(clipSilenceRegions(clip), [{ id: 's', clipId: 'c', start: 6, end: 7 }]);
+  const [cleared] = removeSourceCut([clip], 'c', 's');
+  assert.deepEqual(cleared.source_cuts.map(c => c.id), ['far']);
+});
+
+test('removing silence from a pasted clip leaves the original silenced', () => {
+  const original = { id: 'a', start: 0, source_start: 0, duration: 4, source_cuts: [{ id: 's', start: 1, end: 2 }] };
+  const clips = pasteClipRange([original], copyClipRange([original], 0, 4), 4, 4);
+  const [region] = clipSilenceRegions(clips[1]);
+  const edited = removeSourceCut(clips, region.clipId, region.id);
+  assert.equal(edited[0], original);
+  assert.equal(clipSilenceRegions(edited[0]).length, 1);
+  assert.deepEqual(clipSilenceRegions(edited[1]), []);
+});
+
+test('cut-time keeps the right video parts and maps timeline to video time', async () => {
+  const { keepSegments, sourceTimeAt, projectTimeCuts } = await import('../src/components/audiostudio/utils/clipEdits.js');
+  // Cut 10-20s, then (on the shortened timeline) 30-35s = original 40-45s.
+  const cuts = [{ start: 10, end: 20 }, { start: 30, end: 35 }];
+  assert.deepEqual(keepSegments(cuts, 60), [[0, 10], [20, 40], [45, 60]]);
+  assert.equal(sourceTimeAt(cuts, 5), 5);
+  assert.equal(sourceTimeAt(cuts, 10), 20);
+  assert.equal(sourceTimeAt(cuts, 31), 46);
+  assert.equal(sourceTimeAt([], 31), 31);
+  assert.deepEqual(projectTimeCuts([{ time_cuts: cuts }, { id: 'new stem' }]), cuts);
 });

@@ -14,6 +14,7 @@ export function useTimelineSelection({
   editDeleteRange,
   splitAt,
   editTrackIds,
+  clearClipSelection,
 }) {
   const [selectedCut, setSelectedCut] = useState(null);
   const [dragSelection, setDragSelection] = useState(null);
@@ -218,6 +219,9 @@ export function useTimelineSelection({
       const clickX = e.clientX - rect.left;
       const startTime = snapToGrid((clickX / rect.width) * projDur, snapGrid);
       setSelectedCut(null);
+      // Clicking the lane starts a new selection or seek; an earlier clip
+      // selection must not stay the target of Delete/X.
+      clearClipSelection?.();
 
 
       // Track the drag in a local variable so mouse-up can decide without
@@ -250,7 +254,7 @@ export function useTimelineSelection({
 
       trackDrag(onMouseMove, onMouseUp);
     },
-    [activeTool, applySilenceCut, applyDeleteCut, splitAt, snapGrid, getProjectDuration, seekTo, activeProject, trackDrag]
+    [activeTool, applySilenceCut, applyDeleteCut, splitAt, snapGrid, getProjectDuration, seekTo, activeProject, trackDrag, clearClipSelection]
   );
 
   const handleSelectionFadeHandleMouseDown = useCallback(

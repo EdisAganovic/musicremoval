@@ -10,7 +10,6 @@
 .studio-header { background: #14191f; flex-shrink: 0; border-color: var(--studio-line); }
 .studio-header > div:last-child { flex-wrap: wrap; }
 .studio-header button { min-height: 30px; }
-.studio-header button[title="Render Master WAV & AAC Mixdown"] { background: var(--studio-accent); color: #251b08; box-shadow: none; }
 .studio-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; padding: 14px 20px; border-bottom: 1px solid var(--studio-line); background: #10151a; order: 1; flex-shrink: 0; }
 .studio-heading { display: flex; align-items: center; gap: 10px; margin-right: auto; }
 .studio-heading > svg { color: var(--studio-accent); }
@@ -305,3 +304,31 @@
 .studio-shortcuts kbd { display: inline-block; padding: 2px 5px; border: 1px solid #4b5968; border-bottom-width: 2px; border-radius: 4px; background: #1c2a35; color: #f3f4f6; font-family: ui-monospace, monospace; font-size: 10px; white-space: nowrap; }
 .studio-shortcuts dd { flex: 1; min-width: 110px; font-size: 11px; line-height: 1.6; color: #cbd5e1; }
 @media (max-width: 600px) { .studio-shortcuts-grid { grid-template-columns: 1fr; } .studio-shortcuts-content { padding: 16px; } }
+
+/* Silence carried inside a clip (source cuts): visible and removable */
+.studio-clip-silence {
+  position: absolute;
+  top: 24px;
+  bottom: 0;
+  z-index: 15;
+  pointer-events: none;
+  background: repeating-linear-gradient(45deg, rgba(245, 158, 11, .22), rgba(245, 158, 11, .22) 6px, rgba(245, 158, 11, .08) 6px, rgba(245, 158, 11, .08) 12px);
+  border-left: 1px dashed rgba(251, 191, 36, .7);
+  border-right: 1px dashed rgba(251, 191, 36, .7);
+}
+.studio-clip-silence button {
+  pointer-events: auto;
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  padding: 1px 6px;
+  font-size: 9px;
+  font-weight: 700;
+  border-radius: 4px;
+  color: #fde68a;
+  background: rgba(120, 53, 15, .75);
+  border: 1px solid rgba(251, 191, 36, .5);
+  white-space: nowrap;
+}
+.studio-clip-silence button:hover { color: #fff; background: rgba(180, 83, 9, .9); }
+.studio-clip-toolbar .studio-clip-cuts { padding: 4px 8px; border-radius: 999px; background: rgba(245, 158, 11, .14); color: #fbbf24; border: 1px solid rgba(245, 158, 11, .35); font-weight: 600; }

@@ -28,6 +28,8 @@ import { MinimapScrollbar } from "./audiostudio/components/MinimapScrollbar";
 import { StudioToolbar } from "./audiostudio/components/StudioToolbar";
 import { StudioModals } from "./audiostudio/modals/StudioModals";
 import { useLanguage } from "../i18n/LanguageContext";
+import { sourceTimeAt } from "./audiostudio/utils/clipEdits.js";
+import { RenderModal } from "./audiostudio/modals/RenderModal";
 
 function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitialFile, initialProjectId = null, onClearInitialProject }) {
   const { t } = useLanguage();
@@ -72,6 +74,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
   const [renderProgress, setRenderProgress] = useState("");
   const [showExportPreviewModal, setShowExportPreviewModal] = useState(false);
   const [showBatchExports, setShowBatchExports] = useState(false);
+  const [showRender, setShowRender] = useState(false);
   const [exportPreviewData, setExportPreviewData] = useState(null);
 
   // DAW Tools, Zoom, Video Panel State
@@ -104,6 +107,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
 
   // Refs
   const videoRef = useRef(null);
+  const videoTimeRef = useRef(null);
   const timelineContainerRef = useRef(null);
   // Layout effect: the new lane height lands in the same frame as the minimize/restore, so lanes animate straight to it
   useLayoutEffect(() => {
@@ -221,7 +225,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
 
   const persistence = useMemo(() => createProjectPersistence({
     save: (projectId, tracks) => axios.post(`${BACKEND_URL}/api/project/${projectId}/save-state`, {
-      tracks: tracks.map(track => ({ ...track, clips: track.clips ?? null })),
+      tracks: tracks.map(track => ({ ...track, clips: track.clips ?? null, time_cuts: track.time_cuts ?? [] })),
     }),
     onError: () => showNotification("❌ Changes could not be saved. Please retry saving."),
   }), [showNotification]);
@@ -263,7 +267,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     regionPlaying,
     seekTo,
     setTrackPan
-  } = useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isActive });
+  } = useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isActive, videoTimeRef });
   const duration = Math.max(.001, ...(activeProject?.tracks || []).map(track => Array.isArray(track.clips)
     ? Math.max(track.timeline_duration || 0, ...track.clips.map(clip => clip.start + clip.duration))
     : trackAudioBuffers?.current?.[track.id]?.duration || decodedDuration || activeProject?.duration || 30));
@@ -272,6 +276,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
   const deleteClipRange = useCallback((...args) => clipEditorRef.current?.deleteRange(...args), []);
   const splitClipAt = useCallback((...args) => clipEditorRef.current?.splitAt(...args), []);
   const editTrackIds = useCallback(id => clipEditorRef.current?.selectedTracks.includes(id) ? clipEditorRef.current.selectedTracks : [id], []);
+  const clearClipSelection = useCallback(() => clipEditorRef.current?.clearClipSelection(), []);
 
   const historyHook = useProjectHistory({
     onApplyHistory: (tracks) => onApplyHistoryRef.current?.(tracks),
@@ -322,6 +327,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     editDeleteRange: deleteClipRange,
     splitAt: splitClipAt,
     editTrackIds,
+    clearClipSelection,
     activeProject,
     setActiveProject,
     activeTool,
@@ -336,6 +342,16 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     buffers: trackAudioBuffers, currentTimeRef, updateTracks: updateProjectTracks, sync: syncWebAudioGains,
     setProject: setActiveProject, snapGrid, getDuration: getProjectDuration });
   clipEditorRef.current = clipEditor;
+  const timeCutsKey = JSON.stringify(clipEditor.timeCuts || []);
+  useEffect(() => {
+    const cuts = JSON.parse(timeCutsKey);
+    videoTimeRef.current = cuts.length ? (t) => sourceTimeAt(cuts, t) : null;
+    if (videoRef.current && !isPlayingRef.current) videoRef.current.currentTime = cuts.length ? sourceTimeAt(cuts, currentTimeRef.current || 0) : (currentTimeRef.current || 0);
+  }, [timeCutsKey, isPlayingRef, currentTimeRef]);
+  // A selected clip and a selected cut are mutually exclusive, so Delete always
+  // acts on what the user clicked last.
+  useEffect(() => { if (selectedCut) clearClipSelection(); }, [selectedCut, clearClipSelection]);
+  useEffect(() => { if (clipEditor.selectedClip) setSelectedCut(null); }, [clipEditor.selectedClip, setSelectedCut]);
   const zoomSelection = () => {
     if (!clipEditor.range) return;
     const el = timelineContainerRef.current;
@@ -378,7 +394,15 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     setLoading(true);
     try {
       const previousId = activeProjectStateRef.current?.id;
-      if (previousId) await persistence.flush(previousId);
+      if (previousId) {
+        try {
+          await persistence.flush(previousId);
+        } catch (_saveErr) {
+          // Keep the current project open so its unsaved edits are not lost.
+          showNotification(t("st.app.saveBeforeSwitchFailed"));
+          return;
+        }
+      }
       const res = await axios.get(`${BACKEND_URL}/api/project/${projId}`);
       if (sequence !== projectLoadSeqRef.current) return;
       const proj = res.data.project;
@@ -535,6 +559,9 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
       if (document.activeElement?.isContentEditable) return;
       const key = e.key.toLowerCase();
       if ((e.ctrlKey || e.metaKey) && ['c', 'x', 'v'].includes(key)) {
+        // Leave normal browser copy/paste alone unless there is audio to copy or paste.
+        const textSelected = !!window.getSelection?.()?.toString();
+        if (key === 'v' ? !clipEditor.canPaste : (!clipEditor.range || textSelected)) return;
         e.preventDefault();
         if (key === 'v') clipEditor.paste();
         else clipEditor.copy(key === 'x');
@@ -634,7 +661,8 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
       if (e.key === "Delete" || e.key === "Backspace" || e.key === "x" || e.key === "X") {
         if (clipEditor.range) {
           e.preventDefault();
-          clipEditor.deleteRange(clipEditor.range.trackId, clipEditor.range.start, clipEditor.range.end, e.shiftKey);
+          if (e.shiftKey) clipEditor.cutTime(clipEditor.range.start, clipEditor.range.end);
+          else clipEditor.deleteRange(clipEditor.range.trackId, clipEditor.range.start, clipEditor.range.end, false);
           return;
         }
         if (dragSelection) {
@@ -650,7 +678,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
 
       // Escape
       if (e.key === "Escape") {
-        clipEditor.selectClip(null, null);
+        clipEditor.clearClipSelection();
         setDragSelection(null);
         setSelectedCut(null);
       }
@@ -913,30 +941,6 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     }
   }, [activeProject, showNotification, persistence, t]);
 
-  const handleRemuxVideo = useCallback(async () => {
-    if (!activeProject) return;
-    setIsRendering(true);
-    setRenderProgress(t("st.app.remuxingVideo"));
-    try {
-      await persistence.flush(activeProject.id);
-      const res = await axios.post(`${BACKEND_URL}/api/project/${activeProject.id}/mux-video`);
-      if (activeProjectStateRef.current?.id !== activeProject.id) return;
-      setExportPreviewData({
-        type: "video",
-        title: "Remuxed HD Video (Clean Audio)",
-        url: res.data.video_url,
-        filename: res.data.filename
-      });
-      setShowExportPreviewModal(true);
-      showNotification("🎬 Video Remuxed Successfully!");
-    } catch (_err) {
-      showNotification("❌ Video remux failed");
-    } finally {
-      setIsRendering(false);
-      setRenderProgress("");
-    }
-  }, [activeProject, showNotification, persistence, t]);
-
   const saveProjectManual = useCallback(async () => {
     const project = activeProjectStateRef.current;
     if (!project) return;
@@ -988,7 +992,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
         isRendering={isRendering}
         renderProgress={renderProgress}
         handleExportMix={handleExportMix}
-        handleRemuxVideo={handleRemuxVideo}
+        onRender={() => setShowRender(true)}
         passRunning={passRunning}
         onBatchExports={() => setShowBatchExports(true)}
       />
@@ -1172,7 +1176,6 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
                       applySilenceCut={applySilenceCut}
                     >
                       <ClipContents track={track} duration={duration}
-                        sourceDuration={trackAudioBuffers?.current?.[track.id]?.duration || decodedDuration}
                         peaks={trackPeakData.current} buffers={trackAudioBuffers?.current} editor={clipEditor} />
                     </TrackWaveform>
                   </div>
@@ -1204,6 +1207,8 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
       <div className="studio-status"><span>{passRunning ? "Separation in progress…" : isRendering ? "Rendering mix…" : activeProject ? `${tracks.filter(track => !track.muted).length} unmuted · ${tracks.filter(track => track.solo).length} solo` : "Ready for your first project"}</span><span>{t('st.shortcuts.status')}</span></div>
 
       {/* Modals */}
+      <RenderModal open={showRender} onClose={() => setShowRender(false)} project={activeProject}
+        cutCount={clipEditor.timeCuts?.length || 0} flush={() => persistence.flush(activeProject.id)} />
       <StudioModals
         showBatchExports={showBatchExports}
         setShowBatchExports={setShowBatchExports}
