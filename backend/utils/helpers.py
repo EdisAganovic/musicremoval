@@ -62,10 +62,10 @@ def get_unique_basename(directory: str, base_name: str, suffixes_to_check: list 
         if os.path.exists(p):
             conflict = True
             break
-        # Also check without ext
+        # Also check without ext (exact stem match to avoid ep1 colliding with ep10)
         if not ext:
             for existing in os.listdir(directory) if os.path.exists(directory) else []:
-                if existing.startswith(f"{base_name}{s}"):
+                if os.path.splitext(existing)[0] == f"{base_name}{s}":
                     conflict = True
                     break
     
@@ -83,7 +83,7 @@ def get_unique_basename(directory: str, base_name: str, suffixes_to_check: list 
                 break
             if not ext:
                 for existing in os.listdir(directory) if os.path.exists(directory) else []:
-                    if existing.startswith(f"{candidate_base}{s}"):
+                    if os.path.splitext(existing)[0] == f"{candidate_base}{s}":
                         conflict = True
                         break
         if not conflict:

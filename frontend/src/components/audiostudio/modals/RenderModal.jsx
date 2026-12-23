@@ -11,35 +11,56 @@ export function RenderModal({ open, onClose, project, cutCount, flush }) {
   const [job, setJob] = useState(null);
   const [error, setError] = useState(null);
   const timer = useRef(null);
+  const openRef = useRef(open);
+  const projectIdRef = useRef(project?.id);
   const hasVideo = !!project?.video_file;
 
+  useEffect(() => { openRef.current = open; }, [open]);
+  useEffect(() => { projectIdRef.current = project?.id; }, [project?.id]);
   useEffect(() => () => clearInterval(timer.current), []);
   useEffect(() => { if (!open) { clearInterval(timer.current); } }, [open]);
+  useEffect(() => {
+    clearInterval(timer.current);
+    setJob(null);
+    setError(null);
+  }, [project?.id]);
 
   if (!open || !project) return null;
   const running = job?.status === "running";
 
   const start = async () => {
+    const activeId = project.id;
     setError(null);
     setJob({ status: "running", stage: "mix", progress: 0 });
     try {
       await flush();
-      const { data } = await axios.post(`${BACKEND_URL}/api/project/${project.id}/render`);
+      if (!openRef.current || projectIdRef.current !== activeId) return;
+      const { data } = await axios.post(`${BACKEND_URL}/api/project/${activeId}/render`);
+      if (!openRef.current || projectIdRef.current !== activeId) return;
       clearInterval(timer.current);
       timer.current = setInterval(async () => {
+        if (!openRef.current || projectIdRef.current !== activeId) {
+          clearInterval(timer.current);
+          return;
+        }
         try {
           const res = await axios.get(`${BACKEND_URL}/api/project/render/${data.job_id}`);
+          if (!openRef.current || projectIdRef.current !== activeId) return;
           setJob(res.data);
           if (res.data.status !== "running") clearInterval(timer.current);
         } catch (err) {
           clearInterval(timer.current);
-          setJob(null);
-          setError(err?.response?.data?.detail || err.message);
+          if (projectIdRef.current === activeId) {
+            setJob(null);
+            setError(err?.response?.data?.detail || err.message);
+          }
         }
       }, 700);
     } catch (err) {
-      setJob(null);
-      setError(err?.response?.data?.detail || err.message);
+      if (projectIdRef.current === activeId) {
+        setJob(null);
+        setError(err?.response?.data?.detail || err.message);
+      }
     }
   };
 

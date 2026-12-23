@@ -57,11 +57,10 @@ class TransactionContext:
 
     def __exit__(self, exc_type, exc_val, exc_tb):
         if exc_type is not None:
-            # Commit anything still pending that caller didn't explicitly commit,
-            # then roll back on error.
-            if self._pending:
-                self.commit()
+            # Never execute queued actions when an error occurred; only roll back already-committed ones.
+            self._pending.clear()
             self.rollback()
+            self._committed.clear()
         return False  # Don't suppress exceptions
 
 
@@ -129,9 +128,11 @@ def run_sync_with_timeout(func, timeout: float, operation_name: str = "Operation
     def wrapper():
         return func(*args, **kwargs)
 
+    executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     try:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-            future = executor.submit(wrapper)
-            return future.result(timeout=timeout)
+        future = executor.submit(wrapper)
+        return future.result(timeout=timeout)
     except concurrent.futures.TimeoutError:
-        raise TimeoutError(f"{operation_name} timed out after {timeout}s")
+        raise TimeoutError(f"{operation_name} timed out after {timeout}s") from None
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)

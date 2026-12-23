@@ -29,6 +29,10 @@ export const SeparationV2View = ({
   file,
   fileInputRef,
   handleFileChange,
+  dragging,
+  handleDragOver,
+  handleDragLeave,
+  handleDrop,
   libraryFilePath,
   metadata,
   handleReset,
@@ -144,10 +148,15 @@ export const SeparationV2View = ({
 
           {processingMode === "single" ? (
             <div
-              className={`rounded-xl border border-dashed p-5 text-center ${
-                file
-                  ? "border-emerald-500/40 bg-emerald-500/5"
-                  : "border-white/15 bg-dark-800/50"
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              onDrop={handleDrop}
+              className={`rounded-xl border border-dashed p-5 text-center transition-colors ${
+                dragging
+                  ? "border-primary-400 bg-primary-500/10"
+                  : file
+                    ? "border-emerald-500/40 bg-emerald-500/5"
+                    : "border-white/15 bg-dark-800/50"
               }`}
             >
               <input

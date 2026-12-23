@@ -259,6 +259,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     isPlayingRef,
     populateTrackPeaks,
     loadTrackAudio,
+    resetProjectAudio,
     syncWebAudioGains,
     startPlayback,
     pausePlayback,
@@ -406,6 +407,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
       const res = await axios.get(`${BACKEND_URL}/api/project/${projId}`);
       if (sequence !== projectLoadSeqRef.current) return;
       const proj = res.data.project;
+      resetProjectAudio();
       setActiveProject(proj);
       historyHook.resetHistory(proj.tracks || []);
 
@@ -425,7 +427,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     } finally {
       if (sequence === projectLoadSeqRef.current) setLoading(false);
     }
-  }, [isActive, stopPlayback, historyHook, populateTrackPeaks, loadTrackAudio, showNotification, setActiveProject, persistence, t]);
+  }, [isActive, stopPlayback, resetProjectAudio, historyHook, populateTrackPeaks, loadTrackAudio, showNotification, setActiveProject, persistence, t]);
 
   const fetchProjects = useCallback(async () => {
     try {

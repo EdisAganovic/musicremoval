@@ -453,6 +453,8 @@ def render_project_mixdown(
 
         if audio_np.ndim == 1:
             audio_np = np.stack([audio_np, audio_np], axis=1)  # Stereo
+        elif audio_np.shape[1] > 2:
+            audio_np = audio_np[:, :2]  # Clamp multichannel audio to stereo
 
         # Apply track volume gain
         gain = float(t.get("volume", 1.0))
@@ -590,8 +592,10 @@ def mux_video_sync(project_id: str) -> dict:
     mix_wav = render_project_mixdown(project_id)
 
     # Output filename in nomusic/
+    from config import sanitize_filename
     os.makedirs(NOMUSIC_DIR, exist_ok=True)
-    base_name = os.path.splitext(data.get("source_name", "output"))[0]
+    raw_base = os.path.splitext(os.path.basename(data.get("source_name", "output") or "output"))[0]
+    base_name = sanitize_filename(raw_base)
     out_video = os.path.abspath(
         os.path.join(NOMUSIC_DIR, f"remuxed_{base_name}.mp4")
     )

@@ -6,12 +6,17 @@ def plan_gpu_partitions(duration, devices):
     cuda_devices = list(dict.fromkeys(device for device in devices if str(device).startswith("cuda")))
     if len(cuda_devices) < 2 or duration <= 0:
         return []
-    configured = {d.get("device_str", f"cuda:{d.get('id')}"): d.get("load_percent", 1)
+    configured = {d.get("device_str", f"cuda:{d.get('id')}"): d.get("load_percent")
                   for d in get_nvidia_config().get("devices", [])}
-    weights = [float(configured.get(device, 1)) for device in cuda_devices]
-    weights = [max(w, 0.0) for w in weights]
-    if sum(weights) <= 0:
-        weights = [1.0] * len(weights)
+    raw_weights = [
+        max(float(configured[device]) if configured.get(device) is not None else 1.0, 0.0)
+        for device in cuda_devices
+    ]
+    active = [(d, w) for d, w in zip(cuda_devices, raw_weights) if w > 0]
+    if len(active) < 2:
+        return []
+    cuda_devices = [d for d, _ in active]
+    weights = [w for _, w in active]
     total = sum(weights)
     plan, start = [], 0.0
     for index, (device, weight) in enumerate(zip(cuda_devices, weights)):

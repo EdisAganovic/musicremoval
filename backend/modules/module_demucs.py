@@ -46,7 +46,7 @@ def _build_demucs_command(model_name, extra_args, target_device, out_dir, input_
     if shared_bin and sys.platform == "win32":
         return [
             sys.executable, "-c",
-            f"import os; os.add_dll_directory(r'{shared_bin}'); from demucs.separate import main; main()",
+            f"import os; os.add_dll_directory({shared_bin!r}); from demucs.separate import main; main()",
             "-n", model_name, *extra_args, *device_arg, "-o", out_dir, input_wav
         ]
     return [
@@ -176,9 +176,10 @@ def separate_with_demucs(
             if len(demucs_segment_vocal_paths) != len(split_audio_paths):
                 raise RuntimeError(f"Only {len(demucs_segment_vocal_paths)}/{len(split_audio_paths)} Demucs vocal segments exist.")
             concat_list_path = os.path.join(temp_demucs_segments_dir, "concat_list.txt")
-            with open(concat_list_path, "w") as f:
+            with open(concat_list_path, "w", encoding="utf-8") as f:
                 for p in demucs_segment_vocal_paths:
-                    f.write(f"file '{os.path.abspath(p)}'\n")
+                    esc = os.path.abspath(p).replace("\\", "/").replace("'", "'\\''")
+                    f.write(f"file '{esc}'\n")
             final_demucs_vocals_temp_path = os.path.join(temp_demucs_segments_dir, "concatenated_demucs_vocals.wav")
             tracked_run([FFMPEG_EXE, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", concat_list_path, "-c", "copy", final_demucs_vocals_temp_path], check=True)
             demucs_vocal_wav_path = final_demucs_vocals_temp_path
@@ -187,9 +188,10 @@ def separate_with_demucs(
                 demucs_segment_no_vocals_paths = [r[1] for r in results if r and r[1]]
                 if len(demucs_segment_no_vocals_paths) == len(split_audio_paths):
                     no_vocals_concat_list_path = os.path.join(temp_demucs_segments_dir, "concat_list_no_vocals.txt")
-                    with open(no_vocals_concat_list_path, "w") as f:
+                    with open(no_vocals_concat_list_path, "w", encoding="utf-8") as f:
                         for p in demucs_segment_no_vocals_paths:
-                            f.write(f"file '{os.path.abspath(p)}'\n")
+                            esc = os.path.abspath(p).replace("\\", "/").replace("'", "'\\''")
+                            f.write(f"file '{esc}'\n")
                     final_demucs_no_vocals_temp_path = os.path.join(temp_demucs_segments_dir, "concatenated_demucs_no_vocals.wav")
                     tracked_run([FFMPEG_EXE, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", no_vocals_concat_list_path, "-c", "copy", final_demucs_no_vocals_temp_path], check=True)
                     demucs_instrumental_wav_path = final_demucs_no_vocals_temp_path

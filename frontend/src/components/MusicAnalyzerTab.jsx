@@ -151,7 +151,8 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
     setStatus(data.status);
 
     if (data.status === "completed") {
-      setAnalysisResult(data.result || data);
+      const merged = data.result ? { ...data.result, source_file: data.result.source_file || data.file_path } : data;
+      setAnalysisResult(merged);
       toast.success(t('az.toastComplete'));
     } else if (data.status === "failed" || data.status === "error") {
       setError(data.error || t('az.errAnalysisFailed'));
@@ -172,7 +173,8 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
           setStatus(data.status);
 
           if (data.status === "completed") {
-            setAnalysisResult(data.result || data);
+            const merged = data.result ? { ...data.result, source_file: data.result.source_file || data.file_path } : data;
+            setAnalysisResult(merged);
             clearInterval(interval);
             toast.success(t('az.toastComplete'));
           } else if (data.status === "failed" || data.status === "error") {
@@ -311,14 +313,16 @@ const MusicAnalyzerTab = ({ _isActive = true, libraryFile, initialFilePath, onFi
   };
 
   const handlePlayCue = (cue) => {
-    const targetPath = file?.path || libraryFilePath || analysisResult?.summary?.file_name;
+    const targetPath = file?.path || libraryFilePath || analysisResult?.source_file;
     if (!targetPath) return;
-    
+    const startSec = Number.isFinite(Number(cue.start_seconds)) ? Number(cue.start_seconds) : 0;
+
     playTrack({
       url: `${BACKEND_URL}/api/media/stream?path=${encodeURIComponent(targetPath)}`,
       title: `${cue.category || cue.description} (${cue.start_srt})`,
       path: targetPath,
       type: 'cue',
+      startTime: startSec,
       badge: analysisMode === 'sharia_compliance' ? t('az.badgeShariaFlag') : t('az.badgeAudioCue')
     });
     toast.success(t('az.toastPlayingFrom', { time: cue.start_srt }));

@@ -394,18 +394,20 @@ def analyze_chunk_with_agy(
 
         results = []
         for item in parsed:
-            start_sec = parse_timestamp_to_seconds(item.get("start_seconds") or item.get("start"))
-            end_sec = parse_timestamp_to_seconds(item.get("end_seconds") or item.get("end"))
+            raw_start = item.get("start_seconds") if item.get("start_seconds") is not None else item.get("start")
+            raw_end = item.get("end_seconds") if item.get("end_seconds") is not None else item.get("end")
+            start_sec = parse_timestamp_to_seconds(raw_start)
+            end_sec = parse_timestamp_to_seconds(raw_end)
 
             if start_sec is not None and end_sec is not None and end_sec > start_sec:
                 adj_start = start_sec + start_offset
                 adj_end = end_sec + start_offset
                 desc = item.get("description") or item.get("reason") or "Flagged Segment"
                 desc = str(desc).strip()
-                conf = item.get("confidence", "high").strip()
-                quote = item.get("quote", "").strip()
-                category = item.get("category", "General").strip()
-                severity = item.get("severity", "Medium").strip()
+                conf = str(item.get("confidence") if item.get("confidence") is not None else "high").strip()
+                quote = str(item.get("quote") or "").strip()
+                category = str(item.get("category") or "General").strip()
+                severity = str(item.get("severity") or "Medium").strip()
 
                 results.append({
                     "start_seconds": round(adj_start, 2),

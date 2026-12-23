@@ -37,12 +37,23 @@ def parse_duration(value) -> float:
 
 
 def _save():
+    import tempfile
+    tmp_path = None
     try:
         os.makedirs(DATA_DIR, exist_ok=True)
-        with open(STATS_FILE, "w", encoding="utf-8") as f:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=DATA_DIR, delete=False, suffix=".tmp") as f:
+            tmp_path = f.name
             json.dump(_records[-MAX_RECORDS:], f)
+        os.replace(tmp_path, STATS_FILE)
+        tmp_path = None
     except OSError:
         pass
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
 
 
 def _seed_from_library():

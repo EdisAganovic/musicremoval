@@ -53,7 +53,10 @@ export function BatchExportModal({ show, onClose, activeProject, projects }) {
     try {
       const project = sourceId === activeProject?.id ? activeProject : (await axios.get(`${BACKEND_URL}/api/project/${sourceId}`)).data.project;
       if (!project?.tracks?.length) throw new Error("No tracks");
-      setDrafts(previous => [...previous, { draftId: crypto.randomUUID(), project_id: project.id, project_name: project.name, tracks: structuredClone(snapshot(project.tracks)), format, bitrate, trim_silence: trimSilence }]);
+      const draftId = (typeof crypto !== 'undefined' && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : `draft_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      setDrafts(previous => [...previous, { draftId, project_id: project.id, project_name: project.name, tracks: structuredClone(snapshot(project.tracks)), format, bitrate, trim_silence: trimSilence }]);
     } catch (err) { setError(err.message === "No tracks" ? t("st.batch.errNoTracks") : message(err)); }
     finally { setBusy(""); }
   };

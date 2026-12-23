@@ -607,16 +607,6 @@ async def add_to_queue(background_tasks: BackgroundTasks, payload: QueueAddReque
     download_queue.append(queue_item)
     save_queue()
 
-    # Reset stale queue_processing flag if nothing is actually downloading
-    if state.queue_processing:
-        actually_downloading = any(
-            item.get("status") == "downloading"
-            for item in download_queue
-        )
-        if not actually_downloading:
-            print(f"[Queue] Resetting stale queue_processing flag in /queue/add")
-            state.queue_processing = False
-
     asyncio.create_task(process_queue())
 
     return {"queue_id": queue_item["queue_id"], "status": "queued"}
@@ -662,16 +652,6 @@ async def add_to_queue_batch(background_tasks: BackgroundTasks, payload: QueueBa
 
     save_queue()
 
-    # Reset stale queue_processing flag if nothing is actually downloading
-    if state.queue_processing:
-        actually_downloading = any(
-            item.get("status") == "downloading"
-            for item in download_queue
-        )
-        if not actually_downloading:
-            print(f"[Queue] Resetting stale queue_processing flag in add-batch")
-            state.queue_processing = False
-
     if added_count:
         asyncio.create_task(process_queue())
 
@@ -713,20 +693,26 @@ async def retry_queue(payload: QueueActionRequest):
         retried += 1
     save_queue()
     if retried:
-        if state.queue_processing and not any(i.get("status") == "downloading" for i in download_queue):
-            state.queue_processing = False
         asyncio.create_task(process_queue())
     return {"status": "retried", "retried": retried}
 
 
 @router.post("/queue/clear")
 async def clear_queue():
-    """Clear completed and failed items from the queue ("Clear Done")."""
-    # Only remove finished items, keep pending and downloading
-    download_queue[:] = [
-        item for item in download_queue
-        if item.get("status") not in ("completed", "failed")
-    ]
+    """Clear completed, failed, and cancelled items from the queue ("Clear Done")."""
+    # Keep active/pending items and completed items whose linked separation is still running
+    def _should_clear(item):
+        st = item.get("status")
+        if st in ("failed", "cancelled"):
+            return True
+        if st == "completed":
+            sep_id = item.get("separation_task_id")
+            if sep_id and tasks.get(sep_id, {}).get("status") in ("pending", "processing"):
+                return False
+            return True
+        return False
+
+    download_queue[:] = [item for item in download_queue if not _should_clear(item)]
     save_queue()
     return {"status": "cleared"}
 
@@ -734,15 +720,6 @@ async def clear_queue():
 @router.post("/queue/start")
 async def start_queue(background_tasks: BackgroundTasks):
     """Start processing the queue."""
-    # Reset stale queue_processing flag if nothing is actually downloading
-    if state.queue_processing:
-        actually_downloading = any(
-            item.get("status") == "downloading"
-            for item in download_queue
-        )
-        if not actually_downloading:
-            print(f"[Queue] Resetting stale queue_processing flag (was True but nothing downloading)")
-            state.queue_processing = False
     background_tasks.add_task(process_queue)
     return {"status": "started"}
 

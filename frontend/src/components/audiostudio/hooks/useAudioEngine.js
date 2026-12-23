@@ -303,12 +303,61 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
         }
       }
 
-      setDuration(Math.max(...Object.values(trackAudioBuffers.current).map(buffer => buffer.duration)));
+      const durations = Object.values(trackAudioBuffers.current).map(buffer => buffer.duration).filter(d => Number.isFinite(d) && d > 0);
+      if (durations.length > 0) setDuration(Math.max(...durations));
       return audioBuffer;
     } catch (_err) {
       return null;
     }
   }, [initAudioEngine]);
+
+  const removeTrackAudio = useCallback((trackId) => {
+    const src = trackSourceNodes.current[trackId];
+    if (src) {
+      try { if (typeof src.stop === 'function') src.stop(); } catch (_e) {}
+      try { if (typeof src.disconnect === 'function') src.disconnect(); } catch (_e) {}
+      delete trackSourceNodes.current[trackId];
+    }
+    const gNode = trackGainNodes.current[trackId];
+    if (gNode) {
+      try { gNode.disconnect(); } catch (_e) {}
+      delete trackGainNodes.current[trackId];
+    }
+    const pNode = trackPanNodes.current[trackId];
+    if (pNode) {
+      try { pNode.disconnect(); } catch (_e) {}
+      delete trackPanNodes.current[trackId];
+    }
+    delete trackAudioBuffers.current[trackId];
+    delete trackPeakData.current[trackId];
+  }, []);
+
+  const resetProjectAudio = useCallback(() => {
+    if (animationFrameRef.current) {
+      cancelAnimationFrame(animationFrameRef.current);
+      animationFrameRef.current = null;
+    }
+    Object.values(trackSourceNodes.current).forEach(src => {
+      try { if (typeof src.stop === 'function') src.stop(); } catch (_e) {}
+      try { if (typeof src.disconnect === 'function') src.disconnect(); } catch (_e) {}
+    });
+    trackSourceNodes.current = {};
+    Object.values(trackGainNodes.current).forEach(node => { try { node.disconnect(); } catch (_e) {} });
+    trackGainNodes.current = {};
+    Object.values(trackPanNodes.current).forEach(node => { try { node.disconnect(); } catch (_e) {} });
+    trackPanNodes.current = {};
+    trackAudioBuffers.current = {};
+    trackPeakData.current = {};
+    setDuration(30);
+  }, []);
+
+  useEffect(() => () => {
+    resetProjectAudio();
+    if (audioCtxRef.current) {
+      try { audioCtxRef.current.close(); } catch (_e) {}
+      audioCtxRef.current = null;
+    }
+  }, [resetProjectAudio]);
 
   // Stop All Active Buffer Sources
   const stopAllSources = useCallback(() => {
@@ -605,6 +654,8 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
     initAudioEngine,
     populateTrackPeaks,
     loadTrackAudio,
+    removeTrackAudio,
+    resetProjectAudio,
     applyCutsAutomationToGainNode,
     syncWebAudioGains,
     startPlayback,

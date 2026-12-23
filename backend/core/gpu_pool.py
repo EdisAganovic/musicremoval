@@ -19,26 +19,26 @@ class GPUPoolManager:
     """
     def __init__(self):
         self._lock = threading.Lock()
+        self._cond = threading.Condition(self._lock)
         self._devices = []
         self._device_queue = queue.Queue()
         self._active_leases = {}
         self.reload_devices()
 
     def reload_devices(self):
-        """Reloads detected CUDA devices and initializes the queue."""
-        with self._lock:
+        """Reloads detected CUDA devices and initializes lease tracking."""
+        with self._cond:
             dev_list = get_available_cuda_devices()
             self._devices = dev_list if dev_list else ["cpu"]
-            # Clear existing queue
             while not self._device_queue.empty():
                 try:
                     self._device_queue.get_nowait()
                 except queue.Empty:
                     break
-            # Populate queue with available devices
             for dev in self._devices:
                 self._device_queue.put(dev)
             self._active_leases = {dev: 0 for dev in self._devices}
+            self._cond.notify_all()
 
     @property
     def device_count(self) -> int:
@@ -60,27 +60,31 @@ class GPUPoolManager:
 
     def lease_device(self, timeout: float = 30.0) -> str:
         """
-        Leases an available GPU device string from the pool.
+        Leases an available GPU device string from the pool without duplicating tokens.
         Must be returned using release_device().
         """
-        try:
-            dev = self._device_queue.get(timeout=timeout)
-            with self._lock:
-                self._active_leases[dev] = self._active_leases.get(dev, 0) + 1
-            return dev
-        except queue.Empty:
-            # Fallback to least loaded device
-            with self._lock:
-                least_loaded = min(self._active_leases, key=self._active_leases.get, default=self.get_primary_device())
-                self._active_leases[least_loaded] = self._active_leases.get(least_loaded, 0) + 1
-                return least_loaded
+        import time as _time
+        deadline = _time.monotonic() + max(0.0, timeout)
+        with self._cond:
+            while True:
+                idle = [d for d in self._devices if self._active_leases.get(d, 0) == 0]
+                if idle:
+                    dev = idle[0]
+                    self._active_leases[dev] = 1
+                    return dev
+                remaining = deadline - _time.monotonic()
+                if remaining <= 0:
+                    least_loaded = min(self._active_leases, key=self._active_leases.get, default=self.get_primary_device())
+                    self._active_leases[least_loaded] = self._active_leases.get(least_loaded, 0) + 1
+                    return least_loaded
+                self._cond.wait(timeout=remaining)
 
     def release_device(self, dev: str):
         """Releases a leased device back into the scheduling pool."""
-        with self._lock:
+        with self._cond:
             if dev in self._active_leases:
                 self._active_leases[dev] = max(0, self._active_leases[dev] - 1)
-        self._device_queue.put(dev)
+            self._cond.notify_all()
 
 
 # Global singleton instance

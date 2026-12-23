@@ -33,7 +33,7 @@
  * DEPENDENCIES:
  *   - axios: HTTP client
  */
-import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import axios from 'axios';
 import { BACKEND_URL } from '../config';
 import { useLiveEvents } from './LiveEventsContext';
@@ -63,15 +63,18 @@ export const NotificationProvider = ({ children }) => {
         }
     }, [wsConnected, wsNotifications, wsUnreadCount]);
 
+    const isFetchingRef = useRef(false);
+
     // Fetch notifications
     const fetchNotifications = useCallback(async (isManual = false) => {
         // Prevent overlapping fetches unless manual refresh
-        if (isFetching && !isManual) return;
+        if (isFetchingRef.current && !isManual) return;
 
         // Skip polling if tab is hidden to save resources
         if (!isManual && document.hidden) return;
 
         try {
+            isFetchingRef.current = true;
             setIsFetching(true);
             const response = await axios.get(`${BACKEND_URL}/api/notifications`);
             setNotifications(response.data.notifications || []);
@@ -79,9 +82,10 @@ export const NotificationProvider = ({ children }) => {
         } catch (err) {
             console.error("Failed to fetch notifications", err);
         } finally {
+            isFetchingRef.current = false;
             setIsFetching(false);
         }
-    }, [isFetching]);
+    }, []);
 
     // Initial fetch and fallback polling (disabled when WebSocket is connected)
     useEffect(() => {

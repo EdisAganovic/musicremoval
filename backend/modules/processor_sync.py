@@ -62,16 +62,20 @@ def synchronize_processed_audio(
             print(f"{Fore.YELLOW}Warning: Detected lag is suspiciously large. Limiting to 0.{Style.RESET_ALL}")
             lag_ms = 0
 
+        os.makedirs(TEMP_DIR, exist_ok=True)
         adj_temp_file = tempfile.NamedTemporaryFile(suffix=".wav", delete=False, dir=TEMP_DIR)
         adj_temp_path = adj_temp_file.name
         adj_temp_file.close()
 
         filter_parts = []
+        # calculate_audio_lag(proc, ref): positive lag_ms means proc is LATE relative to ref.
         if lag_ms > 0:
-            filter_parts.append(f"adelay={int(lag_ms)}|{int(lag_ms)}")
-        elif lag_ms < 0:
-            trim_start_s = abs(lag_ms) / 1000.0
+            trim_start_s = lag_ms / 1000.0
             filter_parts.append(f"atrim=start={trim_start_s:.4f},asetpts=PTS-STARTPTS")
+        elif lag_ms < 0:
+            delay_ms = round(abs(lag_ms))
+            if delay_ms > 0:
+                filter_parts.append(f"adelay={delay_ms}:all=1")
 
         filter_parts.append(f"apad=whole_dur={original_audio_duration}")
         filter_parts.append(f"atrim=0:{original_audio_duration}")

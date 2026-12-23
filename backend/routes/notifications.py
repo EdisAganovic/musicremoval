@@ -91,8 +91,9 @@ async def get_console_logs():
 @router.post("/console-logs/clear")
 async def clear_console_logs():
     """Clear all console logs."""
-    global console_logs
-    console_logs = []
+    from core.state import state_lock
+    with state_lock:
+        console_logs.clear()
     return {"status": "cleared"}
 
 

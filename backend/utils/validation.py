@@ -15,7 +15,7 @@ def safe_path(user_input: str, base_dir: str) -> Optional[str]:
     try:
         resolved = Path(base_dir).resolve()
         target = (resolved / user_input).resolve()
-        if str(target).startswith(str(resolved)):
+        if target.is_relative_to(resolved):
             return str(target)
     except (ValueError, TypeError, OSError):
         pass
@@ -24,25 +24,30 @@ def safe_path(user_input: str, base_dir: str) -> Optional[str]:
 
 def is_path_within_allowed_roots(target: str, allowed_roots: list) -> bool:
     """
-    Return True if `target` (an absolute path) resides inside any of the allowed
-    root directories. Guards against path traversal in file-serving / file-open
-    endpoints. Accepts symlink-unsafe comparisons on the normalized absolute path.
+    Return True if `target` resolves inside any of the allowed root directories.
+    Uses Path.resolve() to guard against path traversal and symlink/junction escapes.
     """
     if not target:
         return False
     try:
-        target_abs = os.path.abspath(os.path.normpath(target)).lower()
+        target_path = Path(target).resolve()
+        target_str = os.path.normcase(str(target_path))
     except (ValueError, TypeError, OSError):
         return False
     for root in allowed_roots:
         if not root:
             continue
         try:
-            root_abs = os.path.abspath(os.path.normpath(root)).lower()
+            root_path = Path(root).resolve()
+            root_str = os.path.normcase(str(root_path))
         except (ValueError, TypeError, OSError):
             continue
-        if target_abs == root_abs or target_abs.startswith(root_abs + os.sep) or target_abs.startswith(root_abs + "/"):
-            return True
+        try:
+            if target_path.is_relative_to(root_path):
+                return True
+        except ValueError:
+            if target_str == root_str or target_str.startswith(root_str + os.sep):
+                return True
     return False
 
 
@@ -92,8 +97,8 @@ def is_youtube_url(url: str) -> bool:
         if not (url_check.startswith('http://') or url_check.startswith('https://')):
             url_check = 'https://' + url_check
         parsed = urlparse(url_check)
-        netloc = parsed.netloc.lower()
-        return netloc == 'youtu.be' or netloc.endswith('youtu.be') or netloc.endswith('youtube.com')
+        host = (parsed.hostname or "").lower()
+        return host in ("youtu.be", "youtube.com") or host.endswith(".youtu.be") or host.endswith(".youtube.com")
     except Exception:
         return False
 
@@ -128,12 +133,16 @@ def sanitize_filename(filename: str, max_length: int = 255) -> str:
     
     # Remove leading/trailing spaces and dots which are invalid on Windows
     filename = filename.strip(' .')
-    
+    if not filename:
+        return "unnamed"
+
     # Limit length while preserving extension
     if len(filename) > max_length:
         name, ext = os.path.splitext(filename)
-        max_name_length = max_length - len(ext)
-        name = name[:max_name_length]
-        filename = name + ext
-    
-    return filename
+        if len(ext) >= max_length:
+            filename = filename[:max_length]
+        else:
+            max_name_length = max_length - len(ext)
+            filename = name[:max_name_length] + ext
+
+    return filename or "unnamed"

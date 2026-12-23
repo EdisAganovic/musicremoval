@@ -5,7 +5,7 @@ import axios from "axios";
 import toast from "react-hot-toast";
 import { useLanguage } from "../../i18n/LanguageContext";
 
-const BACKEND_URL = "http://127.0.0.1:5000";
+import { BACKEND_URL } from "../../config";
 
 export const SeparationResultsView = ({
   status,

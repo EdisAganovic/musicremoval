@@ -87,6 +87,7 @@ class SQLiteStore:
                 try:
                     return json.loads(row[0])
                 except json.JSONDecodeError:
+                    print(f"[SQLiteStore] Warning: corrupt JSON for key '{key}', returning default")
                     return default
 
             if legacy_json_path and os.path.exists(legacy_json_path) and os.path.getsize(legacy_json_path) > 0:
@@ -100,9 +101,9 @@ class SQLiteStore:
             return default
 
     def set_kv(self, key: str, value: Any) -> None:
-        payload = json.dumps(value, ensure_ascii=False)
         now = time.time()
         with self._lock:
+            payload = json.dumps(value, ensure_ascii=False)
             conn = self._get_conn()
             with conn:
                 conn.execute(

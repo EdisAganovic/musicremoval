@@ -95,13 +95,28 @@ def _create_separation_task(background_tasks: BackgroundTasks, file_path: str, f
 async def separate_audio(background_tasks: BackgroundTasks, file: UploadFile = File(...), model: str = Form(DEFAULT_MODEL), roformer_model: str = Form(DEFAULT_ROFORMER_MODEL), tiger_target: str = Form(DEFAULT_TIGER_TARGET), tiger_overlap: int = Form(DEFAULT_TIGER_OVERLAP), tiger_batch_size: int = Form(8), roformer_batch_size: int = Form(4), demucs_jobs: int = Form(2), skip_video_encoding: bool = Form(False), super_keyframe: bool = Form(False), resolution: str = Form("1080p"), duration: Optional[int] = Form(None), export_instrumental: bool = Form(False), remove_silence: bool = Form(False), skip_docker_image: bool = Form(True)):
     """Upload and separate vocals from an audio file."""
     from colorama import Fore, Style
+    from config import sanitize_filename
+    from core.constants import _PROJECT_ROOT
 
-    upload_dir = "uploads"
+    allowed_exts = {
+        '.mp4', '.mkv', '.webm', '.avi', '.mov', '.m4v', '.ts', '.flv',
+        '.mp3', '.m4a', '.wav', '.flac', '.aac', '.ogg', '.opus', '.wma',
+    }
+    safe_name = sanitize_filename(file.filename or "upload.mp3")
+    ext = os.path.splitext(safe_name)[1].lower()
+    if ext not in allowed_exts:
+        raise HTTPException(status_code=400, detail=f"Unsupported media file type: {ext or 'none'}")
+
+    upload_dir = os.path.join(_PROJECT_ROOT, "uploads")
     os.makedirs(upload_dir, exist_ok=True)
-    file_path = os.path.join(upload_dir, f"{uuid.uuid4()}_{file.filename}")
+    file_path = os.path.join(upload_dir, f"{uuid.uuid4()}_{safe_name}")
 
     with open(file_path, "wb") as buffer:
-        buffer.write(await file.read())
+        while True:
+            chunk = await file.read(1024 * 1024)
+            if not chunk:
+                break
+            buffer.write(chunk)
 
     # Fast initial metadata, background worker will refine it
     metadata = {"filename": file.filename, "is_video": True, "resolution": resolution}
@@ -484,15 +499,6 @@ async def get_batch_status(batch_id: str):
             file_item["current_step"] = task.get("current_step", "")
 
     return batch_data
-
-
-@router.get("/status/{task_id}")
-async def get_task_status(task_id: str):
-    """Get status of a specific task."""
-    if task_id not in tasks:
-        raise HTTPException(status_code=404, detail="Task not found")
-
-    return tasks[task_id]
 
 
 @router.post("/separation-queue/clear")

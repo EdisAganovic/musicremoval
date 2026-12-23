@@ -339,6 +339,7 @@ def separate_with_roformer(
 
     # Single file processing
     single_bs = batch_sizes.get(device_str, effective_batch_size)
+    oom_retry_bs = None
     try:
         vocal_sfx_p, music_p = process_single_file(
             temp_audio_wav_path, output_base_dir,
@@ -350,26 +351,30 @@ def separate_with_roformer(
         )
     except Exception as e:
         err_msg = str(e).lower()
-        if "out of memory" in err_msg or "oom" in err_msg or isinstance(e, torch.cuda.OutOfMemoryError):
-            if single_bs > 1:
-                new_bs = max(1, single_bs // 2)
-                try:
-                    set_gpu_batch_size(device_str, new_bs, model_id=target_model_id)
-                    print(f"{Fore.GREEN}[OK] Roformer OOM: Auto-saved safe batch size ({new_bs}) for {device_str} ({target_model_id}) to data/nvidia.json{Style.RESET_ALL}")
-                except Exception as save_err:
-                    print(f"[WARN] Could not persist Roformer lowered batch size: {save_err}")
-                if torch.cuda.is_available():
-                    torch.cuda.empty_cache()
-                vocal_sfx_p, music_p = process_single_file(
-                    temp_audio_wav_path, output_base_dir,
-                    cb=progress_callback,
-                    start_p=20, end_p=85,
-                    label="Roformer BGM",
-                    target_device=device_str,
-                    batch_size=new_bs
-                )
-            else:
-                raise
+        if ("out of memory" in err_msg or "oom" in err_msg or isinstance(e, torch.cuda.OutOfMemoryError)) and single_bs > 1:
+            oom_retry_bs = max(1, single_bs // 2)
+            try:
+                set_gpu_batch_size(device_str, oom_retry_bs, model_id=target_model_id)
+                print(f"{Fore.GREEN}[OK] Roformer OOM: Auto-saved safe batch size ({oom_retry_bs}) for {device_str} ({target_model_id}) to data/nvidia.json{Style.RESET_ALL}")
+            except Exception as save_err:
+                print(f"[WARN] Could not persist Roformer lowered batch size: {save_err}")
+            import traceback as _tb
+            _tb.clear_frames(e.__traceback__)
+            e.__traceback__ = None
+            e.__context__ = None
+            e.__cause__ = None
         else:
             raise
+    if oom_retry_bs is not None:
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        vocal_sfx_p, music_p = process_single_file(
+            temp_audio_wav_path, output_base_dir,
+            cb=progress_callback,
+            start_p=20, end_p=85,
+            label="Roformer BGM",
+            target_device=device_str,
+            batch_size=oom_retry_bs
+        )
     return vocal_sfx_p, (music_p if want_instrumental else None), None

@@ -35,7 +35,9 @@ def run_yt_dlp(
     import yt_dlp
 
     print(f"\n{Fore.CYAN}[Downloader] >>> Starting run_yt_dlp for task {task_id[:8]}... URL: {url} | Format: {format_type}{Style.RESET_ALL}")
+    existing_task = tasks.get(task_id) or {}
     tasks[task_id] = {
+        **existing_task,
         "task_id": task_id,
         "status": "processing",
         "progress": 5,
@@ -46,10 +48,18 @@ def run_yt_dlp(
         "separation_model": parse_separation_model(options) if auto_separate else None,
         "result_files": [],
         "url": url,
+        "format": format_type,
+        "created_at": existing_task.get("created_at", time.time()),
         "type": "download"
     }
 
-    active_downloads[task_id] = {"cancel_flag": False, "ydl": None}
+    dl_state = active_downloads.setdefault(task_id, {"cancel_flag": False, "ydl": None})
+    dl_state["ydl"] = None
+    if dl_state.get("cancel_flag"):
+        tasks[task_id]["status"] = "cancelled"
+        tasks[task_id]["current_step"] = "Cancelled by user"
+        save_tasks_sync()
+        return False
 
     options = options or {}
     audio_format = options.get("audio_format") or "mp3"

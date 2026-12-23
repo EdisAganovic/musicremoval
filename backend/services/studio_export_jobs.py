@@ -74,7 +74,12 @@ class StudioExportManager:
         self.events = {}
         self.jobs = []
         if self.jobs_file.exists():
-            self.jobs = json.loads(self.jobs_file.read_text(encoding="utf-8"))["jobs"]
+            try:
+                data = json.loads(self.jobs_file.read_text(encoding="utf-8"))
+                self.jobs = data.get("jobs", []) if isinstance(data, dict) else []
+            except (json.JSONDecodeError, OSError, KeyError, TypeError) as exc:
+                print(f"[StudioExportManager] Warning: failed to load {self.jobs_file}: {exc}")
+                self.jobs = []
             for job in self.jobs:
                 job["ready"] = False
                 if job["status"] in {"running", "cancelling"}:
@@ -259,7 +264,7 @@ class StudioExportManager:
             for job in self.jobs:
                 if job["status"] == "queued": job["ready"] = True
             self._save()
-            if self.worker is None:
+            if self.worker is None or not self.worker.is_alive():
                 self.worker = threading.Thread(target=self._run, daemon=True, name="studio-exports")
                 self.worker.start()
             return self.list_jobs()
@@ -279,17 +284,20 @@ class StudioExportManager:
             return self._public(matching[0]) if job_id else self.list_jobs()
 
     def _run(self):
-        while True:
+        try:
+            while True:
+                with self.lock:
+                    job = next((job for job in self.jobs if job["status"] == "queued" and job["ready"]), None)
+                    if job is None:
+                        return
+                    event = threading.Event()
+                    self.events[job["id"]] = event
+                    job.update(status="running", stage="Rendering mix")
+                    self._save()
+                self._process(job, event)
+        finally:
             with self.lock:
-                job = next((job for job in self.jobs if job["status"] == "queued" and job["ready"]), None)
-                if job is None:
-                    self.worker = None
-                    return
-                event = threading.Event()
-                self.events[job["id"]] = event
-                job.update(status="running", stage="Rendering mix")
-                self._save()
-            self._process(job, event)
+                self.worker = None
 
     def delete_project_workspace(self, project_id, directory):
         """Cancel and drain this project's exports before removing their assets."""

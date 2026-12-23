@@ -48,53 +48,68 @@ export function useProjectHistory({ onApplyHistory, onNotify }) {
   const isHistoryActionRef = useRef(false);
 
   const historyRef = useRef(history);
+  const historyIdxRef = useRef(historyIdx);
   useEffect(() => { historyRef.current = history; }, [history]);
+  useEffect(() => { historyIdxRef.current = historyIdx; }, [historyIdx]);
 
   const pushHistory = useCallback((tracks) => {
     if (isHistoryActionRef.current || !tracks) return;
-    const current = historyRef.current[historyIdx];
+    const idx = historyIdxRef.current;
+    const current = historyRef.current[idx];
     // Saving the same state twice (e.g. two effects firing for one edit) must not add a step
     if (current && JSON.stringify(current.tracks) === JSON.stringify(tracks)) return;
-    const truncated = historyRef.current.slice(0, historyIdx + 1);
+    const truncated = historyRef.current.slice(0, idx + 1);
     const next = [...truncated, { tracks: clone(tracks), label: describeChange(current?.tracks, tracks), at: Date.now() }];
     historyRef.current = next;
+    historyIdxRef.current = idx + 1;
     setHistory(next);
-    setHistoryIdx(historyIdx + 1);
-  }, [historyIdx]);
+    setHistoryIdx(idx + 1);
+  }, []);
 
   const applyEntry = useCallback((index, notice) => {
-    const entry = history[index];
+    const entry = historyRef.current[index];
     if (!entry) return;
     isHistoryActionRef.current = true;
+    historyIdxRef.current = index;
     setHistoryIdx(index);
-    if (onApplyHistory) onApplyHistory(clone(entry.tracks));
-    if (onNotify) onNotify(notice);
-    setTimeout(() => { isHistoryActionRef.current = false; }, 60);
-  }, [history, onApplyHistory, onNotify]);
+    try {
+      if (onApplyHistory) onApplyHistory(clone(entry.tracks));
+      if (onNotify) onNotify(notice);
+    } finally {
+      isHistoryActionRef.current = false;
+    }
+  }, [onApplyHistory, onNotify]);
 
   const handleUndo = useCallback(() => {
-    if (historyIdx > 0) {
-      applyEntry(historyIdx - 1, `↶ Undo: ${history[historyIdx]?.label || "last edit"}`);
+    const idx = historyIdxRef.current;
+    if (idx > 0) {
+      applyEntry(idx - 1, `↶ Undo: ${historyRef.current[idx]?.label || "last edit"}`);
     }
-  }, [history, historyIdx, applyEntry]);
+  }, [applyEntry]);
 
   const handleRedo = useCallback(() => {
-    if (historyIdx < history.length - 1) {
-      applyEntry(historyIdx + 1, `↷ Redo: ${history[historyIdx + 1]?.label || "edit"}`);
+    const idx = historyIdxRef.current;
+    if (idx < historyRef.current.length - 1) {
+      applyEntry(idx + 1, `↷ Redo: ${historyRef.current[idx + 1]?.label || "edit"}`);
     }
-  }, [history, historyIdx, applyEntry]);
+  }, [applyEntry]);
 
   // Jump straight to any step of the list
   const jumpToHistory = useCallback((index) => {
-    if (index === historyIdx) return;
-    applyEntry(index, `⏱ Went back to: ${history[index]?.label || "earlier state"}`);
-  }, [history, historyIdx, applyEntry]);
+    if (index === historyIdxRef.current) return;
+    applyEntry(index, `⏱ Went back to: ${historyRef.current[index]?.label || "earlier state"}`);
+  }, [applyEntry]);
 
   const resetHistory = useCallback((initialTracks) => {
     if (initialTracks) {
-      setHistory([{ tracks: clone(initialTracks), label: "Project opened", at: Date.now() }]);
+      const next = [{ tracks: clone(initialTracks), label: "Project opened", at: Date.now() }];
+      historyRef.current = next;
+      historyIdxRef.current = 0;
+      setHistory(next);
       setHistoryIdx(0);
     } else {
+      historyRef.current = [];
+      historyIdxRef.current = -1;
       setHistory([]);
       setHistoryIdx(-1);
     }

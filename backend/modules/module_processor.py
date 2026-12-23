@@ -268,6 +268,8 @@ def process_file(input_file, keep_temp=False, duration=None, progress_callback=N
             if os.path.exists(fallback_cfg):
                 config_path = fallback_cfg
         settings = load_config(config_path)
+        if skip_video_encoding is None:
+            skip_video_encoding = bool(settings.get('processing', {}).get('skip_video_encoding', False))
         demucs_workers = demucs_jobs if demucs_jobs is not None else settings.get('processing', {}).get('demucs_workers', 4)
 
         if model in ["roformer", "bgm", "mel_band_roformer"]:
@@ -466,8 +468,8 @@ def process_file(input_file, keep_temp=False, duration=None, progress_callback=N
         if sync_dur > 0:
             timings['sync'] = sync_dur
 
-        # Optional silence removal for vocals (preserving 1.0s lead-in and lead-out)
-        if remove_silence:
+        # Optional silence removal for audio-only vocals (skipping on video prevents A/V desync)
+        if remove_silence and is_audio_only:
             print(f"\n{Fore.CYAN}Applying silence removal (1.0s padding before & after vocal segments)...{Style.RESET_ALL}")
             update_active_pipeline_step("Removing silence")
             update_progress("Removing silence", 93)
@@ -730,8 +732,8 @@ def process_file(input_file, keep_temp=False, duration=None, progress_callback=N
         total_end = time.time()
         total_duration = total_end - total_start
         print(f"\n{Back.GREEN}{Fore.BLACK}# PROCESSING COMPLETED IN {total_duration:.2f}s {Style.RESET_ALL}")
-        if timings:
+        if timings and total_duration > 0:
             for m, t in timings.items():
-                print(f"{Fore.CYAN}- {m.capitalize()}: {t:.2f}s ({ (t/total_duration)*100:.1f}%){Style.RESET_ALL}")
+                print(f"{Fore.CYAN}- {m.capitalize()}: {t:.2f}s ({(t / total_duration) * 100:.1f}%){Style.RESET_ALL}")
         
         print(f"{Fore.CYAN}--- Final shutdown ---")

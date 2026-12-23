@@ -113,6 +113,9 @@ def cancel_separation_task(task_id: str):
         for file_item in tasks[batch_id].get("files", []):
             if file_item.get("task_id") == task_id:
                 file_item["status"] = "cancelled"
+        if tasks[batch_id]["processed"] >= tasks[batch_id].get("total_files", 1):
+            tasks[batch_id]["status"] = "completed"
+            tasks[batch_id]["current_step"] = "Finished"
     save_tasks_sync()
     return {"status": "cancelled"}
 
@@ -203,24 +206,23 @@ def enqueue_separation(task_id: str, file_path: str, duration=None, model=DEFAUL
             "preview_seconds": duration,
         })
 
-    _separation_queue.put(item)
-    q_len = _separation_queue.qsize()
-
-    # If another task is already running, clearly indicate queue position
-    if _current_running_task_id is not None or q_len > 1:
-        if task_id in tasks:
-            tasks[task_id]["status"] = "pending"
-            tasks[task_id]["current_step"] = f"Queued (waiting in line, position #{q_len})"
-            save_tasks_sync()
-        print(f"{Fore.CYAN}[Separation Queue] Task {task_id} queued at position #{q_len} ({os.path.basename(file_path)}){Style.RESET_ALL}")
-    else:
-        if task_id in tasks:
-            tasks[task_id]["status"] = "pending"
-            tasks[task_id]["current_step"] = "Queued"
-            save_tasks_sync()
-
-    # Ensure worker thread is active
+    # Enqueue and ensure worker thread is active under _worker_lock (prevents exit race)
     with _worker_lock:
+        _separation_queue.put(item)
+        q_len = _separation_queue.qsize()
+
+        if _current_running_task_id is not None or q_len > 1:
+            if task_id in tasks:
+                tasks[task_id]["status"] = "pending"
+                tasks[task_id]["current_step"] = f"Queued (waiting in line, position #{q_len})"
+                save_tasks_sync()
+            print(f"{Fore.CYAN}[Separation Queue] Task {task_id} queued at position #{q_len} ({os.path.basename(file_path)}){Style.RESET_ALL}")
+        else:
+            if task_id in tasks:
+                tasks[task_id]["status"] = "pending"
+                tasks[task_id]["current_step"] = "Queued"
+                save_tasks_sync()
+
         if _worker_thread is None or not _worker_thread.is_alive():
             _worker_thread = threading.Thread(target=_separation_worker_loop, daemon=True, name="SeparationWorker")
             _worker_thread.start()
@@ -230,16 +232,19 @@ def _separation_worker_loop():
     """
     Continuous worker loop that pulls separation tasks from the FIFO queue and processes them sequentially.
     """
-    global _current_running_task_id
+    global _current_running_task_id, _worker_thread
 
     while True:
         try:
             # Block briefly to wait for next item or timeout to allow thread lifecycle management
             item = _separation_queue.get(timeout=3.0)
         except queue.Empty:
-            # Queue is empty, exit worker thread gracefully
+            # Re-check under lock so items enqueued right as we time out are never stranded
             with _worker_lock:
+                if not _separation_queue.empty():
+                    continue
                 _current_running_task_id = None
+                _worker_thread = None
                 break
 
         task_id = item["task_id"]
@@ -248,6 +253,7 @@ def _separation_worker_loop():
         # Check if task was cancelled while sitting in queue
         if task_id in tasks and tasks[task_id].get("status") == "cancelled":
             print(f"{Fore.YELLOW}[Separation Queue] Skipping cancelled task {task_id}{Style.RESET_ALL}")
+            _current_running_task_id = None
             _separation_queue.task_done()
             continue
 
@@ -291,6 +297,7 @@ def _execute_separation(task_id: str, file_path: str, duration=None, model=DEFAU
     from modules.module_processor import process_file
     from modules.module_ffmpeg import download_ffmpeg
 
+    filename = os.path.basename(file_path)
     try:
         tasks[task_id]["status"] = "processing"
         tasks[task_id]["current_step"] = "Starting separation..."

@@ -135,14 +135,27 @@ async def start_music_analysis(
     """Start analyzing an audio/video file for music detection or speech compliance."""
     target_file = None
 
+    if chunk_duration is None or chunk_duration < 10:
+        raise HTTPException(status_code=400, detail="chunk_duration must be at least 10 seconds")
+
+    from config import is_path_within_allowed_roots, sanitize_filename
+    from core.constants import DOWNLOAD_DIR, _PROJECT_ROOT
+    allowed_roots = [NOMUSIC_DIR, DOWNLOAD_DIR, os.path.join(_PROJECT_ROOT, "uploads"), os.path.join(_PROJECT_ROOT, "projects"), os.path.join(_PROJECT_ROOT, "_temp")]
+
     if file:
-        os.makedirs(NOMUSIC_DIR, exist_ok=True)
-        safe_name = os.path.basename(file.filename or "upload.mp3")
-        target_file = os.path.join(NOMUSIC_DIR, f"temp_analyzer_{uuid.uuid4().hex[:8]}_{safe_name}")
-        content = await file.read()
+        temp_dir = os.path.join(_PROJECT_ROOT, "_temp")
+        os.makedirs(temp_dir, exist_ok=True)
+        safe_name = sanitize_filename(file.filename or "upload.mp3")
+        target_file = os.path.join(temp_dir, f"temp_analyzer_{uuid.uuid4().hex[:8]}_{safe_name}")
         with open(target_file, "wb") as f:  # noqa: ASYNC230
-            f.write(content)
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                f.write(chunk)
     elif file_path:
+        if not is_path_within_allowed_roots(file_path, allowed_roots):
+            raise HTTPException(status_code=403, detail="Access to this path is not allowed")
         if not os.path.isfile(file_path):
             raise HTTPException(status_code=400, detail=f"File not found: {file_path}")
         target_file = file_path
@@ -229,10 +242,11 @@ async def auto_censor_endpoint(request: AutoCensorRequest):
         raise HTTPException(status_code=400, detail="Original media file not found")
 
     try:
-        censored_path = auto_censor_media(
+        censored_path = await asyncio.to_thread(
+            auto_censor_media,
             input_file=file_path,
             intervals=events,
-            output_dir=NOMUSIC_DIR
+            output_dir=NOMUSIC_DIR,
         )
         task["censored_file"] = censored_path
 

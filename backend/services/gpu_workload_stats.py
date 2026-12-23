@@ -25,9 +25,13 @@ class GpuWorkloadStats:
         self.id = str(uuid.uuid4())
         with _lock:
             completed = [key for key, job in _jobs.items()
-                         if all(p["status"] in ("finished", "failed") for p in job["parts"])]
+                         if any(p["status"] == "failed" for p in job["parts"])
+                         or all(p["status"] in ("finished", "failed") for p in job["parts"])]
             for key in completed[:-4]:
                 del _jobs[key]
+            while len(_jobs) >= 20:
+                oldest = next(iter(_jobs))
+                del _jobs[oldest]
             _jobs[self.id] = {"id": self.id, "model": model, "file": os.path.basename(source),
                 "pipeline_step": None,
                 "parts": [{"device": device, "assigned_seconds": duration,
@@ -99,8 +103,11 @@ def update_active_pipeline_step(step_title: str):
     """Sets the active post-GPU pipeline step (e.g. Assembling chunks, Syncing audio, Normalizing, Muxing with video) on the latest active or running job."""
     with _lock:
         for job in reversed(list(_jobs.values())):
-            job["pipeline_step"] = str(step_title) if step_title else None
-            break
+            if any(p["status"] == "running" for p in job["parts"]) or not all(
+                p["status"] in ("finished", "failed") for p in job["parts"]
+            ):
+                job["pipeline_step"] = str(step_title) if step_title else None
+                break
 
 
 def get_gpu_workload_stats():

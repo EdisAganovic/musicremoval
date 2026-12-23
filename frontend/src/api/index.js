@@ -79,8 +79,8 @@ export const separationAPI = {
 
 // Download API endpoints
 export const downloadAPI = {
-  start: (url, format, formatId, subtitles) =>
-    api.post("/download", { url, format, format_id: formatId, subtitles }),
+  start: (url, format, formatId, subtitles, force = false) =>
+    api.post("/download", { url, format, format_id: formatId, subtitles, force }),
   cancel: (taskId) => api.post("/download/cancel", { task_id: taskId }),
   formats: (url, checkPlaylist) =>
     api.post("/yt-formats", { url, check_playlist: checkPlaylist }),

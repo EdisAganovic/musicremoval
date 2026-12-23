@@ -48,7 +48,7 @@ export function MinimapScrollbar({
     }
 
     const onMouseMove = (moveEvent) => {
-      if (!isDraggingThumb.current || !timelineContainerRef.current) return;
+      if (!isDraggingThumb.current || !timelineContainerRef.current || !barRef.current || !thumbRef.current) return;
       const dx = moveEvent.clientX - startX.current;
       const trackWidth = Math.max(1, barRef.current.clientWidth - thumbRef.current.clientWidth);
       const scrollRange = timelineContainerRef.current.scrollWidth - timelineContainerRef.current.clientWidth;

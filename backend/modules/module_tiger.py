@@ -41,10 +41,12 @@ from services.gpu_execution import serialized_gpu_job, register_cache
 
 MODEL_CACHE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "pretrained_models", "tiger_dnr_torch"))
 _TIGER_MODEL_INSTANCES = {}
+_TIGER_LOAD_LOCK = threading.Lock()
 
 def _clear_tiger_cache():
     global _TIGER_MODEL_INSTANCES
-    _TIGER_MODEL_INSTANCES.clear()
+    with _TIGER_LOAD_LOCK:
+        _TIGER_MODEL_INSTANCES.clear()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
 
@@ -65,19 +67,20 @@ def get_tiger_model(device_str: str = None):
     if device_str is None:
         device_str = "cuda:0" if torch.cuda.is_available() else "cpu"
 
-    if device_str not in _TIGER_MODEL_INSTANCES:
-        os.makedirs(MODEL_CACHE_DIR, exist_ok=True)
-        device = torch.device(device_str)
-        dev_idx = device.index if device.index is not None else 0
-        gpu_name = torch.cuda.get_device_name(dev_idx) if device.type == 'cuda' else 'CPU'
-        print(f"\n{Fore.CYAN}Loading PyTorch TIGER-DnR model onto {device} ({gpu_name})...{Style.RESET_ALL}")
-        model = look2hear.models.TIGERDNR.from_pretrained("JusperLee/TIGER-DnR", cache_dir=MODEL_CACHE_DIR)
-        model = model.to(device)
-        model.eval()
-        _TIGER_MODEL_INSTANCES[device_str] = (model, device)
-        print(f"{Fore.GREEN}[OK] PyTorch TIGER-DnR ready on {device}.{Style.RESET_ALL}\n")
+    with _TIGER_LOAD_LOCK:
+        if device_str not in _TIGER_MODEL_INSTANCES:
+            os.makedirs(MODEL_CACHE_DIR, exist_ok=True)
+            device = torch.device(device_str)
+            dev_idx = device.index if device.index is not None else 0
+            gpu_name = torch.cuda.get_device_name(dev_idx) if device.type == 'cuda' else 'CPU'
+            print(f"\n{Fore.CYAN}Loading PyTorch TIGER-DnR model onto {device} ({gpu_name})...{Style.RESET_ALL}")
+            model = look2hear.models.TIGERDNR.from_pretrained("JusperLee/TIGER-DnR", cache_dir=MODEL_CACHE_DIR)
+            model = model.to(device)
+            model.eval()
+            _TIGER_MODEL_INSTANCES[device_str] = (model, device)
+            print(f"{Fore.GREEN}[OK] PyTorch TIGER-DnR ready on {device}.{Style.RESET_ALL}\n")
 
-    return _TIGER_MODEL_INSTANCES[device_str]
+        return _TIGER_MODEL_INSTANCES[device_str]
 
 
 def _run_tiger_inference(

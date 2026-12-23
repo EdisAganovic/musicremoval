@@ -240,7 +240,7 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
                 toast.error(errText);
             } else if (data.status === 'cancelled') {
                 setStatus(null);
-                toast.info(t('dl.downloadCancelled'));
+                toast(t('dl.downloadCancelled'));
             }
         }
     }, [wsConnected, wsTasks, taskId, status, autoSeparate, t]);
@@ -311,7 +311,7 @@ const DownloaderTab = ({ isActive = true, analyzingProgress: _analyzingProgress,
                             toast.error(errText);
                         } else if (data.status === 'cancelled') {
                             setStatus(null);
-                            toast.info(t('dl.downloadCancelled'));
+                            toast(t('dl.downloadCancelled'));
                         }
                     }
                 } catch (err) {

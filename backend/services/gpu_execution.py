@@ -65,6 +65,8 @@ def retry_part(function, *args, on_retry=None, **kwargs):
     try:
         return function(*args, **kwargs)
     except Exception as error:
+        if type(error).__name__ == "SeparationCancelled":
+            raise
         from services.gpu_workload_stats import mark_current_part_retry
         mark_current_part_retry()
         if on_retry:

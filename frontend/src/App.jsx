@@ -230,7 +230,7 @@ function AppContent() {
     setSavingLoadSplit(true);
     try {
       const response = await axios.post(`${BACKEND_URL}/api/gpu-config`, { load_split: loadSplit });
-      setGpuConfig(response.data.config);
+      setGpuConfig(prev => ({ ...response.data.config, load_recommendations: response.data.config?.load_recommendations || prev?.load_recommendations }));
       setLoadSplit(null);
       toast.success(t('gpu.toastSplitSaved'));
     } catch (err) {
@@ -257,7 +257,7 @@ function AppContent() {
         model_id: gpuModel,
         batch_size: parseInt(batch_size, 10)
       });
-      setGpuConfig(response.data.config);
+      setGpuConfig(prev => ({ ...response.data.config, load_recommendations: response.data.config?.load_recommendations || prev?.load_recommendations }));
       toast.success(t('gpu.toastBatchUpdated', { device: device_str, batch: batch_size }));
     } catch (err) {
       console.error("Failed to update GPU batch size", err);

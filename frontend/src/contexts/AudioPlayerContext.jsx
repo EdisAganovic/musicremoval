@@ -16,6 +16,7 @@ export const AudioPlayerProvider = ({ children }) => {
   const [isLoading, setIsLoading] = useState(false);
 
   const audioRef = useRef(null);
+  const playSeqRef = useRef(0);
 
   const getAudioElement = useCallback(() => {
     if (!audioRef.current && typeof window !== 'undefined') {
@@ -134,15 +135,32 @@ export const AudioPlayerProvider = ({ children }) => {
       url: streamUrl,
     };
 
-    // If same track, toggle play/pause
+    const requestedStart = typeof track.startTime === 'number' && Number.isFinite(track.startTime) ? Math.max(0, track.startTime) : null;
+
+    // If same track, seek+play when startTime requested, otherwise toggle play/pause
     if (currentTrack && (currentTrack.url === streamUrl || (currentTrack.path && currentTrack.path === track.path))) {
+      if (requestedStart !== null) {
+        setCurrentTrack(fullTrack);
+        try { audio.currentTime = requestedStart; setCurrentTime(requestedStart); } catch (_) {}
+        const seq = ++playSeqRef.current;
+        audio.play()
+          .then(() => { if (seq === playSeqRef.current) { setIsPlaying(true); setIsLoading(false); } })
+          .catch((err) => {
+            if (seq !== playSeqRef.current || err?.name === 'AbortError') return;
+            console.warn("[AudioPlayer] Cue playback blocked:", err);
+            toast.error("Tap play button in bottom bar to start audio");
+          });
+        return;
+      }
       if (isPlaying) {
         audio.pause();
         setIsPlaying(false);
       } else {
+        const seq = ++playSeqRef.current;
         audio.play()
-          .then(() => setIsPlaying(true))
+          .then(() => { if (seq === playSeqRef.current) setIsPlaying(true); })
           .catch((err) => {
+            if (seq !== playSeqRef.current || err?.name === 'AbortError') return;
             console.warn("[AudioPlayer] Playback resume blocked:", err);
             toast.error("Tap play button in bottom bar to start audio");
           });
@@ -151,9 +169,10 @@ export const AudioPlayerProvider = ({ children }) => {
     }
 
     // New track
+    const seq = ++playSeqRef.current;
     setCurrentTrack(fullTrack);
     setIsLoading(true);
-    setCurrentTime(0);
+    setCurrentTime(requestedStart ?? 0);
 
     try {
       audio.pause();
@@ -164,15 +183,27 @@ export const AudioPlayerProvider = ({ children }) => {
       audio.volume = isMuted ? 0 : (volume ?? 1);
       audio.load();
 
+      if (requestedStart !== null) {
+        const seekOnReady = () => {
+          audio.removeEventListener('loadedmetadata', seekOnReady);
+          if (seq === playSeqRef.current) {
+            try { audio.currentTime = requestedStart; } catch (_) {}
+          }
+        };
+        audio.addEventListener('loadedmetadata', seekOnReady);
+      }
+
       const playPromise = audio.play();
       if (playPromise !== undefined) {
         playPromise
           .then(() => {
+            if (seq !== playSeqRef.current) return;
             console.log("[AudioPlayer] Playback started successfully:", streamUrl);
             setIsPlaying(true);
             setIsLoading(false);
           })
           .catch((err) => {
+            if (seq !== playSeqRef.current || err?.name === 'AbortError') return;
             console.warn("[AudioPlayer] Auto-play was blocked or failed:", err);
             setIsLoading(false);
             setIsPlaying(false);
@@ -184,6 +215,7 @@ export const AudioPlayerProvider = ({ children }) => {
           });
       }
     } catch (e) {
+      if (seq !== playSeqRef.current) return;
       console.error("[AudioPlayer] Exception during playTrack:", e);
       setIsLoading(false);
       setIsPlaying(false);

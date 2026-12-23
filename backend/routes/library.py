@@ -16,19 +16,35 @@ from config import (
     METADATA_CACHE_FILE, LIBRARY_FILE, metadata_cache,
     safe_remove, is_path_within_allowed_roots, log_console
 )
-from core.constants import DOWNLOAD_DIR, NOMUSIC_DIR
+from core.constants import DOWNLOAD_DIR, NOMUSIC_DIR, _PROJECT_ROOT
+from config import sanitize_filename
 
 router = APIRouter(prefix="/api", tags=["library"])
 
 # Allowed root directories that media/stream/open endpoints may access.
 # Everything outside these is rejected as a path-traversal attempt.
+UPLOADS_DIR = os.path.join(_PROJECT_ROOT, "uploads")
+PROJECTS_DIR = os.path.join(_PROJECT_ROOT, "projects")
+TEMP_DIR = os.path.join(_PROJECT_ROOT, "_temp")
+
 ALLOWED_ROOTS = [
     NOMUSIC_DIR,
     DOWNLOAD_DIR,
-    os.path.abspath("uploads"),
-    os.path.abspath("projects"),
-    os.path.abspath("_temp"),
+    UPLOADS_DIR,
+    PROJECTS_DIR,
+    TEMP_DIR,
 ]
+
+ALLOWED_MEDIA_EXTENSIONS = {
+    '.mp4', '.mkv', '.webm', '.avi', '.mov', '.m4v', '.ts', '.flv',
+    '.mp3', '.m4a', '.wav', '.flac', '.aac', '.ogg', '.opus', '.wma',
+}
+
+BLOCKED_EXECUTABLE_EXTENSIONS = {
+    '.exe', '.bat', '.cmd', '.ps1', '.vbs', '.vbe', '.js', '.jse',
+    '.msi', '.msp', '.com', '.scr', '.pif', '.hta', '.wsf', '.wsh',
+    '.reg', '.lnk', '.sh', '.py', '.pyc', '.dll',
+}
 
 
 # In-memory library cache for instantaneous responses on repeated polling
@@ -374,14 +390,18 @@ async def library_import(files: List[UploadFile] = File(...), subfolder: str = F
     """Adds files dropped onto the Library to the download folder (or one of its subfolders)."""
     import shutil
     base = DOWNLOAD_DIR
-    sub = os.path.basename(subfolder.strip()) if subfolder else ""
-    if sub and sub != "(Direct Files)":
+    sub = sanitize_filename(os.path.basename(subfolder.strip())) if subfolder else ""
+    if sub in ("", ".", "..", "(Direct Files)"):
+        sub = ""
+    if sub:
         base = os.path.join(DOWNLOAD_DIR, sub)
+    if not is_path_within_allowed_roots(base, [DOWNLOAD_DIR]):
+        raise HTTPException(status_code=403, detail="Invalid subfolder")
     os.makedirs(base, exist_ok=True)
-    allowed = {'.mp4', '.mkv', '.webm', '.avi', '.mov', '.m4v', '.mp3', '.m4a', '.wav', '.flac', '.aac', '.ogg', '.opus', '.wma'}
+    allowed = ALLOWED_MEDIA_EXTENSIONS
     saved, skipped = [], []
     for up in files:
-        name = os.path.basename(up.filename or "")
+        name = sanitize_filename(up.filename or "")
         stem, ext = os.path.splitext(name)
         if not name or ext.lower() not in allowed:
             skipped.append(name or "(unnamed)")
@@ -421,22 +441,36 @@ async def delete_file(payload: dict):
         if not files_to_delete and task_id in tasks:
             files_to_delete = tasks[task_id].get("result_files", [])
 
-    # Delete files
+    # Delete files (only within allowed media roots)
     deleted = []
     for f in files_to_delete:
-        if f and safe_remove(f):
+        if not f:
+            continue
+        if not is_path_within_allowed_roots(f, ALLOWED_ROOTS):
+            raise HTTPException(status_code=403, detail="Access to this path is not allowed")
+        if safe_remove(f):
             deleted.append(f)
 
     # Remove from SQLite library
     try:
         from services.sqlite_store import get_store
-        library = [item for item in get_full_library() if item.get("task_id") != task_id]
+        deleted_norm = {os.path.normcase(os.path.abspath(os.path.normpath(d))) for d in files_to_delete if d}
+        def _keep(item):
+            if task_id and item.get("task_id") == task_id:
+                return False
+            if deleted_norm:
+                rfs = [os.path.normcase(os.path.abspath(os.path.normpath(r))) for r in (item.get("result_files") or []) if r]
+                if rfs and all(r in deleted_norm for r in rfs):
+                    return False
+            return True
+        library = [item for item in get_full_library() if _keep(item)]
         get_store().replace_library(library)
     except Exception as e:
         print(f"Error updating library: {e}")
 
     # Remove from tasks
-    tasks.pop(task_id, None)
+    if task_id:
+        tasks.pop(task_id, None)
 
     # Remove from metadata cache
     stale_keys = [k for k in metadata_cache if any(f in k for f in files_to_delete)]
@@ -466,14 +500,23 @@ async def move_files(payload: dict):
     if payload.get("file_path"):
         file_paths.append(payload["file_path"])
 
-    target_category = payload.get("target_category", "download")  # 'download' or 'nomusic'
+    target_category = str(payload.get("target_category", "download")).strip().lower()
+    allowed_categories = {"download": DOWNLOAD_DIR, "nomusic": NOMUSIC_DIR}
+    if target_category not in allowed_categories:
+        raise HTTPException(status_code=400, detail="target_category must be 'download' or 'nomusic'")
+    base_target_dir = allowed_categories[target_category]
     target_subfolder = payload.get("target_subfolder")  # None, "", "(Direct Files)", or subfolder name
 
     if target_subfolder in (None, "", "(Direct Files)", "root", "Root"):
-        target_dir = os.path.abspath(target_category)
+        target_dir = base_target_dir
     else:
-        clean_subfolder = os.path.basename(target_subfolder.strip())
-        target_dir = os.path.abspath(os.path.join(target_category, clean_subfolder))
+        clean_subfolder = sanitize_filename(os.path.basename(str(target_subfolder).strip()))
+        if clean_subfolder in ("", ".", ".."):
+            raise HTTPException(status_code=400, detail="Invalid target_subfolder")
+        target_dir = os.path.abspath(os.path.join(base_target_dir, clean_subfolder))
+
+    if not is_path_within_allowed_roots(target_dir, [base_target_dir]):
+        raise HTTPException(status_code=403, detail="Target directory is not allowed")
 
     os.makedirs(target_dir, exist_ok=True)
 
@@ -501,6 +544,8 @@ async def move_files(payload: dict):
             continue
 
         src_file_abs = os.path.abspath(os.path.normpath(src_file))
+        if not is_path_within_allowed_roots(src_file_abs, ALLOWED_ROOTS):
+            continue
         filename = os.path.basename(src_file_abs)
         dst_file_abs = os.path.abspath(os.path.normpath(os.path.join(target_dir, filename)))
 
@@ -519,14 +564,24 @@ async def move_files(payload: dict):
             shutil.move(src_file_abs, dst_file_abs)
             moved.append({"old": src_file_abs, "new": dst_file_abs})
 
-            # Update library entry
+            # Update library entry (replace only the moved file path, keeping sibling stems intact)
+            def _replace_moved_path(item):
+                rfs = item.get("result_files") or []
+                updated = [
+                    dst_file_abs if os.path.normcase(os.path.abspath(os.path.normpath(f))) == os.path.normcase(src_file_abs) else f
+                    for f in rfs
+                ]
+                if updated != rfs:
+                    item["result_files"] = updated
+                    return True
+                return False
+
             if tid and tid in task_map:
-                task_map[tid]["result_files"] = [dst_file_abs]
-                library_changed = True
+                if _replace_moved_path(task_map[tid]):
+                    library_changed = True
             else:
                 for item in library:
-                    if isinstance(item, dict) and src_file_abs in [os.path.abspath(os.path.normpath(f)) for f in item.get("result_files", [])]:
-                        item["result_files"] = [dst_file_abs]
+                    if isinstance(item, dict) and _replace_moved_path(item):
                         library_changed = True
         except (OSError, IOError, shutil.Error) as e:
             print(f"Error moving file {src_file_abs}: {e}")
@@ -576,19 +631,23 @@ async def create_folder(payload: dict):
     category_paths = {
         "download": DOWNLOAD_DIR,
         "nomusic": NOMUSIC_DIR,
-        "uploads": os.path.abspath("uploads"),
-        "projects": os.path.abspath("projects"),
+        "uploads": UPLOADS_DIR,
+        "projects": PROJECTS_DIR,
     }
-    base_dir = category_paths.get(category, os.path.abspath(category))
+    if category not in category_paths:
+        raise HTTPException(status_code=400, detail="Invalid category")
+    base_dir = category_paths[category]
 
     folder_name = payload.get("folder_name", "").strip()
     if not folder_name:
         raise HTTPException(status_code=400, detail="Folder name is required")
 
-    clean_name = os.path.basename(folder_name)
+    clean_name = sanitize_filename(os.path.basename(folder_name))
+    if clean_name in ("", ".", ".."):
+        raise HTTPException(status_code=400, detail="Invalid folder name")
     target_path = os.path.join(base_dir, clean_name)
 
-    if not is_path_within_allowed_roots(target_path, ALLOWED_ROOTS + [os.path.abspath(".")]):
+    if not is_path_within_allowed_roots(target_path, [base_dir]):
         raise HTTPException(status_code=403, detail="Access to this path is not allowed")
 
     os.makedirs(target_path, exist_ok=True)
@@ -640,11 +699,13 @@ async def stream_media(path: str, request: Request = None):
     if not clean_path:
         raise HTTPException(status_code=404, detail=f"Media file not found: {raw_path}")
 
-    # SECURITY: reject any path that escapes the allowed media roots
-    if not is_path_within_allowed_roots(clean_path, ALLOWED_ROOTS + [os.path.abspath(".")]):
+    # SECURITY: reject any path that escapes the allowed media roots or is not a media file
+    if not is_path_within_allowed_roots(clean_path, ALLOWED_ROOTS):
         raise HTTPException(status_code=403, detail="Access to this path is not allowed")
 
     ext = os.path.splitext(clean_path)[1].lower()
+    if ext not in ALLOWED_MEDIA_EXTENSIONS:
+        raise HTTPException(status_code=403, detail="Unsupported media file type")
     media_types = {
         '.mp3': 'audio/mpeg',
         '.wav': 'audio/wav',
@@ -686,8 +747,12 @@ async def open_file(payload: dict):
     if not os.path.exists(clean) or not os.path.isfile(clean):
         raise HTTPException(status_code=404, detail="File not found")
 
-    if not is_path_within_allowed_roots(clean, ALLOWED_ROOTS + [os.path.abspath(".")]):
+    if not is_path_within_allowed_roots(clean, ALLOWED_ROOTS):
         raise HTTPException(status_code=403, detail="Access to this path is not allowed")
+
+    ext = os.path.splitext(clean)[1].lower()
+    if ext in BLOCKED_EXECUTABLE_EXTENSIONS or (ext and ext not in ALLOWED_MEDIA_EXTENSIONS and ext not in {'.srt', '.vtt', '.txt', '.json', '.png', '.jpg', '.jpeg', '.webp'}):
+        raise HTTPException(status_code=403, detail="Opening this file type is not allowed")
 
     try:
         if os.name == 'nt':  # Windows
@@ -716,7 +781,7 @@ async def open_folder(payload: dict):
     if os.path.exists(path) and os.path.isfile(path):
         path = os.path.dirname(path)
 
-    if not is_path_within_allowed_roots(path, ALLOWED_ROOTS + [os.path.abspath(".")]):
+    if not is_path_within_allowed_roots(path, ALLOWED_ROOTS):
         raise HTTPException(status_code=403, detail="Access to this path is not allowed")
 
     if not os.path.exists(path):
@@ -827,6 +892,7 @@ async def rename_file(payload: dict):
             metadata_cache[new_cache_key] = metadata
             save_metadata_cache()
             
+        invalidate_library_cache()
         return {"status": "renamed", "new_path": new_path, "new_task_id": new_task_id}
         
     except Exception as e:

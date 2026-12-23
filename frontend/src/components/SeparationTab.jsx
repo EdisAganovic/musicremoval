@@ -90,7 +90,7 @@ import { FileMetadataCard } from "./separation/FileMetadataCard";
 import { SeparationActionButtons } from "./separation/SeparationActionButtons";
 import { useLanguage } from '../i18n/LanguageContext';
 
-const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileCleared, onClearInitialFile, externalBatchId, initialBatchId, onExternalBatchConsumed, onClearBatchId, onSendToStudio }) => {
+const SeparationTab = ({ isActive = true, libraryFile, initialFilePath, onFileCleared, onClearInitialFile, externalBatchId, initialBatchId, onExternalBatchConsumed, onClearBatchId, onSendToStudio }) => {
   const { t } = useLanguage();
   const { connected: wsConnected, tasks: wsTasks } = useLiveEvents();
   const activeLibraryFile = libraryFile || initialFilePath;
@@ -227,6 +227,7 @@ const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileC
   useEffect(() => {
     let isCancelled = false;
 
+    let objectUrl = null;
     if (libraryFilePath) {
       axios.get(`${BACKEND_URL}/api/file-metadata?path=${encodeURIComponent(libraryFilePath)}`)
         .then(res => {
@@ -240,7 +241,7 @@ const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileC
     } else if (file && file instanceof File) {
       // For browser-uploaded files, probe duration locally via HTMLMediaElement
       try {
-        const objectUrl = URL.createObjectURL(file);
+        objectUrl = URL.createObjectURL(file);
         const isVideo = file.type?.startsWith("video/") || /\.(mp4|mkv|webm|mov|avi|ts|flv)$/i.test(file.name);
         const media = document.createElement(isVideo ? "video" : "audio");
         media.preload = "metadata";
@@ -260,10 +261,16 @@ const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileC
               is_video: isVideo
             }));
           }
-          URL.revokeObjectURL(objectUrl);
+          if (objectUrl) {
+            URL.revokeObjectURL(objectUrl);
+            objectUrl = null;
+          }
         };
         media.onerror = () => {
-          URL.revokeObjectURL(objectUrl);
+          if (objectUrl) {
+            URL.revokeObjectURL(objectUrl);
+            objectUrl = null;
+          }
         };
         media.src = objectUrl;
       } catch (err) {
@@ -273,6 +280,10 @@ const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileC
 
     return () => {
       isCancelled = true;
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+        objectUrl = null;
+      }
     };
   }, [libraryFilePath, file]);
 
@@ -329,7 +340,12 @@ const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileC
 
   // Keyboard Shortcuts
   useEffect(() => {
+    if (!isActive) return undefined;
     const handleKeyDown = (e) => {
+      if (e.defaultPrevented) return;
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+      if (document.querySelector('[role="dialog"]')) return;
       // Esc to clear inputs
       if (e.key === 'Escape' && status !== 'processing' && status !== 'pending') {
         handleReset();
@@ -338,9 +354,9 @@ const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileC
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
     // `handleReset` is recreated each render; including it would re-register the
-    // keydown listener on every render. The handler only depends on `status`.
+    // keydown listener on every render. The handler only depends on `status` and `isActive`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status]);
+  }, [isActive, status]);
 
   // Live WebSocket updates for active task
   useEffect(() => {
@@ -630,7 +646,8 @@ const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileC
     closePlayer?.();
 
     try {
-      if (libraryFilePath) {
+      let objectUrl = null;
+    if (libraryFilePath) {
         // Library file processing
         setCurrentStep(t('sep.stepStarting'));
         setProgress(0);
@@ -770,6 +787,10 @@ const SeparationTab = ({ _isActive = true, libraryFile, initialFilePath, onFileC
         file={file}
         fileInputRef={fileInputRef}
         handleFileChange={handleFileChange}
+        dragging={dragging}
+        handleDragOver={handleDragOver}
+        handleDragLeave={handleDragLeave}
+        handleDrop={handleDrop}
         libraryFilePath={libraryFilePath}
         metadata={metadata}
         handleReset={handleReset}

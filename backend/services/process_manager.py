@@ -118,9 +118,16 @@ def tracked_run(cmd, **kwargs):
         with _lock:
             _active_processes.pop(proc.pid, None)
         raise subprocess.TimeoutExpired(original_cmd, timeout, output=stdout, stderr=stderr)
-    except Exception as e:
+    except BaseException as e:
         _log_fail(f"Exception while running command {original_cmd}: {e}")
         _kill_process(proc)
+        try:
+            proc.communicate(timeout=5)
+        except Exception:
+            try:
+                proc.wait(timeout=2)
+            except Exception:
+                pass
         with _lock:
             _active_processes.pop(proc.pid, None)
         raise
@@ -136,7 +143,8 @@ def tracked_run(cmd, **kwargs):
     )
 
     if check and proc.returncode != 0:
-        _log_fail(f"Process failed with exit code {proc.returncode}: {original_cmd}\nStderr: {stderr.decode() if isinstance(stderr, bytes) else stderr}")
+        err_text = stderr.decode("utf-8", errors="replace") if isinstance(stderr, bytes) else stderr
+        _log_fail(f"Process failed with exit code {proc.returncode}: {original_cmd}\nStderr: {err_text}")
         raise subprocess.CalledProcessError(
             proc.returncode, original_cmd, output=stdout, stderr=stderr
         )

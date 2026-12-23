@@ -297,8 +297,9 @@ def get_file_metadata(file_path):
                     # Also try duration_ts with time_base
                     if not duration and stream.get('duration_ts') and stream.get('time_base'):
                         try:
-                            duration = float(stream['duration_ts']) * float(stream['time_base'])
-                        except (ValueError, TypeError):
+                            from fractions import Fraction
+                            duration = float(stream['duration_ts']) * float(Fraction(str(stream['time_base'])))
+                        except (ValueError, TypeError, ZeroDivisionError):
                             pass
 
             elif stream.get('codec_type') == 'audio':
@@ -544,15 +545,15 @@ def get_resolution_scale_filter(resolution: str = "1080p") -> str:
     """
     res = (resolution or "1080p").lower()
     if res in ["720p", "720"]:
-        return "scale='min(1280,iw)':-2,format=yuv420p"
+        return "scale='trunc(min(1280,iw)/2)*2':-2,format=yuv420p"
     elif res in ["480p", "480"]:
-        return "scale='min(854,iw)':-2,format=yuv420p"
+        return "scale='trunc(min(854,iw)/2)*2':-2,format=yuv420p"
     elif res in ["4k", "2160p", "2160"]:
-        return "scale='min(3840,iw)':-2,format=yuv420p"
+        return "scale='trunc(min(3840,iw)/2)*2':-2,format=yuv420p"
     elif res in ["original", "source"]:
-        return "format=yuv420p"
+        return "scale='trunc(iw/2)*2':'trunc(ih/2)*2',format=yuv420p"
     else:  # default 1080p
-        return "scale='min(1920,iw)':-2,format=yuv420p"
+        return "scale='trunc(min(1920,iw)/2)*2':-2,format=yuv420p"
 
 
 def execute_super_keyframe_nvenc_export(

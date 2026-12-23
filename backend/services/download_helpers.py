@@ -108,9 +108,10 @@ def build_outtmpl(output_dir: str, template, section, track=None) -> str:
     name = (template or "").strip()
     if name:
         name = re.sub(r"[\\/]+", "-", name)  # a name, never a folder path
+        name = re.sub(r'[<>:"|?*]', "", name)  # strip Windows-illegal chars
         name = name.replace("%", "")  # no raw yt-dlp fields
         name = re.sub(r"\{(\w+)\}", lambda m: _TOKENS.get(m.group(1).lower(), ""), name)
-        name = name.replace("..", ".").strip()
+        name = re.sub(r"\.{2,}", ".", name).strip()
     if not name:
         name = "%(title)s"
     if section:

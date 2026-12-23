@@ -114,12 +114,12 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
             download: {
                 total: totalDownload,
                 directCount: downloadMap['(Direct Files)'] || 0,
-                subfolders: Object.entries(downloadMap).sort(([a], [b]) => a[0].localeCompare(b[0]))
+                subfolders: Object.entries(downloadMap).sort(([a], [b]) => a.localeCompare(b))
             },
             nomusic: {
                 total: totalNomusic,
                 directCount: nomusicMap['(Direct Files)'] || 0,
-                subfolders: Object.entries(nomusicMap).sort(([a], [b]) => a[0].localeCompare(b[0]))
+                subfolders: Object.entries(nomusicMap).sort(([a], [b]) => a.localeCompare(b))
             }
         };
     }, [items, diskFolders]);
@@ -301,8 +301,12 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
             return;
         }
         try {
-            await downloadAPI.start(sourceUrl, item.format === 'video' ? 'video' : 'audio');
-            toast.success(t('lib.toast.redownloadStarted'));
+            const res = await downloadAPI.start(sourceUrl, item.format === 'video' ? 'video' : 'audio', undefined, undefined, true);
+            if (res?.data?.status === 'already_downloaded') {
+                toast(t('lib.toast.redownloadStarted'));
+            } else {
+                toast.success(t('lib.toast.redownloadStarted'));
+            }
         } catch {
             toast.error(t('lib.toast.redownloadFailed'));
         }
@@ -348,14 +352,16 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
         if (abortControllerRef.current) {
             abortControllerRef.current.abort();
         }
-        abortControllerRef.current = new AbortController();
+        const controller = new AbortController();
+        abortControllerRef.current = controller;
 
         try {
             const [libRes, foldRes, projRes] = await Promise.allSettled([
-                libraryAPI.get({ signal: abortControllerRef.current.signal }),
-                libraryAPI.getFolders(),
-                libraryAPI.getProjectsIndex()
+                libraryAPI.get({ signal: controller.signal }),
+                libraryAPI.getFolders({ signal: controller.signal }),
+                libraryAPI.getProjectsIndex({ signal: controller.signal })
             ]);
+            if (controller.signal.aborted) return;
             if (projRes.status === 'fulfilled') setProjects(projRes.value?.data?.projects || []);
 
             if (libRes.status === 'fulfilled' && libRes.value?.data) {
@@ -365,14 +371,15 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
                 setDiskFolders(foldRes.value.data);
             }
         } catch (err) {
-            // Silently ignore abort errors (expected when switching tabs)
             if (err.name === 'AbortError' || err.name === 'CanceledError') {
                 return;
             }
             console.error("Failed to fetch library", err);
         } finally {
-            setIsLoading(false);
-            setIsRefreshing(false);
+            if (abortControllerRef.current === controller) {
+                setIsLoading(false);
+                setIsRefreshing(false);
+            }
         }
     };
 
@@ -876,7 +883,7 @@ const LibraryTab = ({ onSeparate, onBulkSeparate, onAnalyze, onSendToStudio, onO
     // Keyboard: arrows move, Enter/Space play, Del deletes, Ctrl+A selects all, Esc clears
     useEffect(() => {
         const handleKeyDown = (e) => {
-            if (!isActive || deleteConfirm || showNewFolderModal || videoPreview || renameConfirm) return;
+            if (!isActive || deleteConfirm || showNewFolderModal || videoPreview || renameConfirm || bulkRenameOpen) return;
             const tag = e.target?.tagName;
             const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable;
 

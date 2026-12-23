@@ -199,53 +199,61 @@ def save_to_library(task_data):
     """Saves a completed task to the SQLite library (does not mutate caller's dict)."""
     task_data = dict(task_data)
     try:
+        # Normalize paths and compute SHA-512 BEFORE acquiring state_lock
+        # to avoid AB-BA deadlock with _hash_cache_io_lock and prevent stalling API requests.
+        if "result_files" in task_data:
+            task_data["result_files"] = [os.path.abspath(os.path.normpath(f)) for f in task_data["result_files"] if f]
+        if "source_file" in task_data and task_data["source_file"]:
+            task_data["source_file"] = os.path.abspath(os.path.normpath(task_data["source_file"]))
+        if "file_path" in task_data and task_data["file_path"]:
+            task_data["file_path"] = os.path.abspath(os.path.normpath(task_data["file_path"]))
+
+        if not task_data.get("sha512"):
+            first_file = (task_data.get("result_files") or [None])[0]
+            if first_file and os.path.isfile(first_file):
+                task_data["sha512"] = compute_file_sha512(first_file)
+
+        new_result_path = (task_data.get("result_files") or [None])[0]
+        new_result_norm = os.path.normcase(new_result_path) if new_result_path else None
+        task_id = task_data.get("task_id")
+        task_url = task_data.get("url")
+        task_fmt = task_data.get("format")
+
         with state_lock:
             library = get_store().get_library(LIBRARY_FILE)
             existing_ids = {t.get("task_id") for t in library if isinstance(t, dict)}
-            existing_urls = {t.get("url") for t in library if isinstance(t, dict) and t.get("url")}
 
             existing_result_path_index = -1
-            new_result_path = (task_data.get("result_files") or [None])[0]
-
-            if new_result_path:
+            if new_result_norm:
                 for i, item in enumerate(library):
-                    if isinstance(item, dict) and item.get("result_files") and item["result_files"][0] == new_result_path:
-                        existing_result_path_index = i
-                        break
-
-            if "result_files" in task_data:
-                task_data["result_files"] = [os.path.abspath(os.path.normpath(f)) for f in task_data["result_files"] if f]
-            if "source_file" in task_data and task_data["source_file"]:
-                task_data["source_file"] = os.path.abspath(os.path.normpath(task_data["source_file"]))
-            if "file_path" in task_data and task_data["file_path"]:
-                task_data["file_path"] = os.path.abspath(os.path.normpath(task_data["file_path"]))
-
-            if not task_data.get("sha512"):
-                first_file = (task_data.get("result_files") or [None])[0]
-                if first_file and os.path.isfile(first_file):
-                    task_data["sha512"] = compute_file_sha512(first_file)
-
-            task_id = task_data.get("task_id")
-            task_url = task_data.get("url")
+                    if isinstance(item, dict) and item.get("result_files") and item["result_files"][0]:
+                        item_norm = os.path.normcase(os.path.abspath(os.path.normpath(item["result_files"][0])))
+                        if item_norm == new_result_norm:
+                            existing_result_path_index = i
+                            break
 
             if "created_at" not in task_data:
                 task_data["created_at"] = time.time()
 
             replaced = False
-            if task_url and task_url in existing_urls:
-                for i, item in enumerate(library):
-                    if item.get("url") == task_url:
-                        if item.get("created_at"):
-                            task_data["created_at"] = item["created_at"]
-                        library[i] = task_data
-                        replaced = True
-                        break
-            elif existing_result_path_index != -1:
+            if existing_result_path_index != -1:
                 old_item = library[existing_result_path_index]
                 if old_item.get("created_at"):
                     task_data["created_at"] = old_item["created_at"]
                 library[existing_result_path_index] = task_data
                 replaced = True
+            elif task_url and task_fmt != "separation":
+                for i, item in enumerate(library):
+                    if (
+                        isinstance(item, dict)
+                        and item.get("url") == task_url
+                        and item.get("format") == task_fmt
+                    ):
+                        if item.get("created_at"):
+                            task_data["created_at"] = item["created_at"]
+                        library[i] = task_data
+                        replaced = True
+                        break
 
             if not replaced and task_id not in existing_ids:
                 library.insert(0, task_data)
