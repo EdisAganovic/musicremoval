@@ -39,11 +39,16 @@ class NormalizeTrackTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         result = response.json()
         self.assertEqual(result["status"], "normalized")
-        audio, _ = sf.read(wav)
+        track = result["project"]["tracks"][0]
+        normalized = track["file_path"]
+        self.assertNotEqual(normalized, wav)
+        self.assertAlmostEqual(float(np.max(np.abs(sf.read(wav)[0]))), .1, places=3)  # original untouched
+        audio, _ = sf.read(normalized)
         self.assertAlmostEqual(float(np.max(np.abs(audio))), 10 ** (-.5 / 20), delta=1 / 32768)
-        self.assertEqual(sf.info(wav).subtype, "FLOAT")
+        self.assertEqual(sf.info(normalized).subtype, "FLOAT")
         self.assertGreater(max(result["project"]["tracks"][0]["peaks"]["max"]), .9)
-        self.assertEqual(result["project"]["tracks"][0]["audio_url"], "/audio/vocals")
+        self.assertEqual(track["audio_url"], "/audio/stem_peak_-0p5.wav")
+        self.assertEqual(track["audio_version"], "peak_-0p5")
         save.assert_called_once_with("demo", project)
 
     def test_normalize_preserves_pcm24_subtype(self):
@@ -53,7 +58,7 @@ class NormalizeTrackTests(unittest.TestCase):
         with patch.object(self.route, "load_project_json", return_value=project), patch.object(self.route, "save_project_json"):
             response = self.client.post("/api/project/demo/track/bass/normalize")
         self.assertEqual(response.status_code, 200)
-        info = sf.info(wav)
+        info = sf.info(project["tracks"][0]["file_path"])
         self.assertEqual(info.subtype, "PCM_24")
 
     def test_missing_track_returns_404(self):

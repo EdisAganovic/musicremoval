@@ -1,6 +1,10 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 
-const clone = (value) => JSON.parse(JSON.stringify(value));
+// Tracks are never mutated, so steps share them instead of copying; waveform peaks are
+// large and always change together with audio_url, so comparing them is unnecessary.
+const fingerprint = (tracks) => JSON.stringify(tracks, (key, value) => (key === "peaks" || key === "audio_versions" ? undefined : value));
+const MAX_STEPS = 200;
+const MERGE_WINDOW_MS = 1000;
 
 // Works out a readable name for an edit by comparing the tracks before and after it.
 function describeChange(prev, next) {
@@ -52,18 +56,22 @@ export function useProjectHistory({ onApplyHistory, onNotify }) {
   useEffect(() => { historyRef.current = history; }, [history]);
   useEffect(() => { historyIdxRef.current = historyIdx; }, [historyIdx]);
 
-  const pushHistory = useCallback((tracks) => {
+  // `mergeKey` (e.g. "volume:<track>") folds the many updates of one slider drag into one step
+  const pushHistory = useCallback((tracks, mergeKey = null) => {
     if (isHistoryActionRef.current || !tracks) return;
     const idx = historyIdxRef.current;
     const current = historyRef.current[idx];
     // Saving the same state twice (e.g. two effects firing for one edit) must not add a step
-    if (current && JSON.stringify(current.tracks) === JSON.stringify(tracks)) return;
-    const truncated = historyRef.current.slice(0, idx + 1);
-    const next = [...truncated, { tracks: clone(tracks), label: describeChange(current?.tracks, tracks), at: Date.now() }];
+    if (current && fingerprint(current.tracks) === fingerprint(tracks)) return;
+    const at = Date.now();
+    const merge = mergeKey && current?.mergeKey === mergeKey && idx === historyRef.current.length - 1 && at - current.at < MERGE_WINDOW_MS;
+    const kept = historyRef.current.slice(0, merge ? idx : idx + 1);
+    const label = merge ? current.label : describeChange(current?.tracks, tracks);
+    const next = [...kept, { tracks, label, at, mergeKey }].slice(-MAX_STEPS);
     historyRef.current = next;
-    historyIdxRef.current = idx + 1;
+    historyIdxRef.current = next.length - 1;
     setHistory(next);
-    setHistoryIdx(idx + 1);
+    setHistoryIdx(next.length - 1);
   }, []);
 
   const applyEntry = useCallback((index, notice) => {
@@ -73,7 +81,7 @@ export function useProjectHistory({ onApplyHistory, onNotify }) {
     historyIdxRef.current = index;
     setHistoryIdx(index);
     try {
-      if (onApplyHistory) onApplyHistory(clone(entry.tracks));
+      if (onApplyHistory) onApplyHistory(entry.tracks);
       if (onNotify) onNotify(notice);
     } finally {
       isHistoryActionRef.current = false;
@@ -102,7 +110,7 @@ export function useProjectHistory({ onApplyHistory, onNotify }) {
 
   const resetHistory = useCallback((initialTracks) => {
     if (initialTracks) {
-      const next = [{ tracks: clone(initialTracks), label: "Project opened", at: Date.now() }];
+      const next = [{ tracks: initialTracks, label: "Project opened", at: Date.now() }];
       historyRef.current = next;
       historyIdxRef.current = 0;
       setHistory(next);

@@ -1,12 +1,12 @@
 import React from "react";
-import { ZoomIn, ZoomOut, Maximize } from "lucide-react";
+import { ZoomIn, ZoomOut, Maximize, ScanSearch } from "lucide-react";
 import { useLanguage } from "../../../i18n/LanguageContext";
 
 export const MIN_ZOOM = 1.0;
 export const MAX_ZOOM = 1000.0;
 
 /** Zoom cluster that lives on the timeline ruler, next to the thing it changes. */
-export function TimelineZoomControls({ zoomLevel, setZoomLevel, onFit }) {
+export function TimelineZoomControls({ zoomLevel, setZoomLevel, onFit, canZoomSelection, onZoomSelection }) {
   const { t } = useLanguage();
   const btn =
     "px-2.5 py-1.5 text-emerald-400 hover:text-emerald-200 rounded hover:bg-emerald-500/15 transition disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-emerald-400";
@@ -40,6 +40,10 @@ export function TimelineZoomControls({ zoomLevel, setZoomLevel, onFit }) {
         <ZoomIn className="h-4 w-4" />
       </button>
       <span className="mx-1 h-5 w-px bg-emerald-700/50" aria-hidden="true" />
+      <button type="button" className={btn} disabled={!canZoomSelection} onClick={onZoomSelection}
+        title={t("st.zoom.selectionTitle")} aria-label={t("st.zoom.selectionTitle")}>
+        <ScanSearch className="h-4 w-4" />
+      </button>
       <button
         type="button"
         className={`${btn} flex items-center gap-1.5 px-3 text-[11px] font-semibold`}

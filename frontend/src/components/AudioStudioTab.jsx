@@ -28,7 +28,7 @@ import { MinimapScrollbar } from "./audiostudio/components/MinimapScrollbar";
 import { StudioToolbar } from "./audiostudio/components/StudioToolbar";
 import { StudioModals } from "./audiostudio/modals/StudioModals";
 import { useLanguage } from "../i18n/LanguageContext";
-import { sourceTimeAt } from "./audiostudio/utils/clipEdits.js";
+import { sourceTimeAt, timelineRegions, timelineTimeAt } from "./audiostudio/utils/clipEdits.js";
 import { RenderModal } from "./audiostudio/modals/RenderModal";
 
 function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitialFile, initialProjectId = null, onClearInitialProject }) {
@@ -225,7 +225,10 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
 
   const persistence = useMemo(() => createProjectPersistence({
     save: (projectId, tracks) => axios.post(`${BACKEND_URL}/api/project/${projectId}/save-state`, {
-      tracks: tracks.map(track => ({ ...track, clips: track.clips ?? null, time_cuts: track.time_cuts ?? [] })),
+      // Explicit nulls let undo return to the original clips and audio file.
+      tracks: tracks.map(({ peaks: _peaks, audio_versions: _versions, ...track }) => ({
+        ...track, clips: track.clips ?? null, time_cuts: track.time_cuts ?? [], audio_version: track.audio_version ?? null,
+      })),
     }),
     onError: () => showNotification("❌ Changes could not be saved. Please retry saving."),
   }), [showNotification]);
@@ -290,18 +293,29 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     const project = activeProjectStateRef.current;
     if (!project || (options.projectId && options.projectId !== project.id)) return false;
     setActiveProject({ ...project, tracks: newTracks });
-    if (!options.fromHistory && historyHookRef.current) historyHookRef.current.pushHistory(newTracks);
+    if (!options.fromHistory && historyHookRef.current) historyHookRef.current.pushHistory(newTracks, options.mergeKey);
     persistence.schedule(project.id, newTracks);
     if (options.immediate) persistence.flush(project.id).catch(() => {});
     return true;
   }, [setActiveProject, persistence]);
 
   useEffect(() => {
-    onApplyHistoryRef.current = (targetTracks) => {
+    onApplyHistoryRef.current = async (targetTracks) => {
+      const project = activeProjectStateRef.current;
+      const current = new Map((project?.tracks || []).map(track => [track.id, track.audio_url]));
+      // Undoing a normalize switches the track back to another audio file.
+      const reload = targetTracks.filter(track => current.get(track.id) !== track.audio_url);
+      if (reload.length) {
+        pausePlayback();
+        populateTrackPeaks(reload);
+      }
       updateProjectTracks(targetTracks, { fromHistory: true, immediate: true });
       syncWebAudioGains(targetTracks);
+      if (!reload.length) return;
+      await Promise.all(reload.map(loadTrackAudio));
+      if (activeProjectStateRef.current?.id === project?.id) setActiveProject(prev => prev && { ...prev });
     };
-  }, [updateProjectTracks, syncWebAudioGains]);
+  }, [updateProjectTracks, syncWebAudioGains, pausePlayback, populateTrackPeaks, loadTrackAudio, setActiveProject]);
 
   const {
     selectedCut,
@@ -313,7 +327,6 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     fadeOutDurationMs,
     setFadeOutDurationMs,
     applySilenceCut,
-    applySilenceRange,
     quickSilence,
     setSelectionRange,
     applyDeleteCut,
@@ -353,6 +366,8 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
   // acts on what the user clicked last.
   useEffect(() => { if (selectedCut) clearClipSelection(); }, [selectedCut, clearClipSelection]);
   useEffect(() => { if (clipEditor.selectedClip) setSelectedCut(null); }, [clipEditor.selectedClip, setSelectedCut]);
+  // Works on the dragged selection or on the selected clip
+  const silenceSelection = () => applySilenceCut(clipEditor.range);
   const zoomSelection = () => {
     if (!clipEditor.range) return;
     const el = timelineContainerRef.current;
@@ -521,22 +536,28 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
     }
   }, [isActive, pausePlayback, setDragSelection, setSelectedCut]);
 
-  // Markers: named landmarks on the timeline
+  // Markers: named landmarks. Stored in original (uncut) time, so they follow Cut time
+  // and its undo; ones inside a removed part stay hidden until it is restored.
+  const timeCuts = useMemo(() => JSON.parse(timeCutsKey), [timeCutsKey]);
+  const timelineMarkers = useMemo(() => markers.flatMap((marker) => {
+    const time = timelineTimeAt(timeCuts, marker.time);
+    return time === null ? [] : [{ ...marker, time }];
+  }), [markers, timeCuts]);
   const addMarker = useCallback(() => {
-    const time = currentTimeRef.current || 0;
+    const time = sourceTimeAt(timeCuts, currentTimeRef.current || 0);
     setMarkers((prev) => {
       if (prev.some((m) => Math.abs(m.time - time) < 0.2)) return prev;
       const label = `Marker ${prev.length + 1}`;
       return [...prev, { id: `mk_${Date.now()}`, time, label }].sort((a, b) => a.time - b.time);
     });
     showNotification("🚩 Marker added");
-  }, [currentTimeRef, showNotification]);
+  }, [currentTimeRef, showNotification, timeCuts]);
   const jumpToMarker = useCallback((marker) => seekTo(marker.time, activeProject?.tracks || []), [seekTo, activeProject]);
   const stepMarker = useCallback((dir) => {
     const now = currentTimeRef.current || 0;
-    const target = dir > 0 ? markers.find((m) => m.time > now + 0.05) : [...markers].reverse().find((m) => m.time < now - 0.05);
+    const target = dir > 0 ? timelineMarkers.find((m) => m.time > now + 0.05) : [...timelineMarkers].reverse().find((m) => m.time < now - 0.05);
     if (target) jumpToMarker(target);
-  }, [markers, currentTimeRef, jumpToMarker]);
+  }, [timelineMarkers, currentTimeRef, jumpToMarker]);
   const renameMarker = useCallback((marker) => {
     const label = window.prompt("Marker name", marker.label);
     if (label && label.trim()) setMarkers((prev) => prev.map((m) => (m.id === marker.id ? { ...m, label: label.trim().slice(0, 40) } : m)));
@@ -656,7 +677,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
         setActiveTool("cut");
       }
       if (e.key === "z" || e.key === "Z") {
-        if (!e.ctrlKey && !e.metaKey) { e.preventDefault(); applySilenceCut(); }
+        if (!e.ctrlKey && !e.metaKey) { e.preventDefault(); silenceSelection(); }
       }
 
       // Delete Cut or Selection (Del, Backspace, X)
@@ -710,7 +731,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
   const setTrackVolume = useCallback((trackId, volume) => {
     if (!activeProject) return;
     const updated = activeProject.tracks.map(t => t.id === trackId ? { ...t, volume } : t);
-    updateProjectTracks(updated);
+    updateProjectTracks(updated, { mergeKey: `volume:${trackId}` });
     syncWebAudioGains(updated);
   }, [activeProject, updateProjectTracks, syncWebAudioGains]);
 
@@ -731,12 +752,11 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
       const normalized = res.data.project?.tracks?.find(t => t.id === trackId);
       if (!normalized?.audio_url) throw new Error("Normalized track missing from response");
       if (activeProjectStateRef.current?.id !== activeProject.id) return;
-      const refreshed = { ...normalized, audio_url: `${normalized.audio_url}${normalized.audio_url.includes("?") ? "&" : "?"}v=${res.data.project.updated_at}` };
-      populateTrackPeaks([refreshed]);
-      await loadTrackAudio(refreshed);
+      populateTrackPeaks([normalized]);
+      await loadTrackAudio(normalized);
       const currentProject = activeProjectStateRef.current;
       if (currentProject?.id !== activeProject.id) return;
-      const updated = currentProject.tracks.map(t => t.id === trackId ? { ...t, peaks: refreshed.peaks, audio_url: refreshed.audio_url } : t);
+      const updated = currentProject.tracks.map(t => t.id === trackId ? { ...t, peaks: normalized.peaks, audio_url: normalized.audio_url, audio_version: normalized.audio_version } : t);
       updateProjectTracks(updated);
       showNotification(mode === "lufs" ? "✅ Track normalized to -14 LUFS" : "✅ Track volume normalized");
     } catch (_err) {
@@ -1000,30 +1020,15 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
       />
 
       {activeProject && (
-        <ClipEditingToolbar tracks={activeProject.tracks || []} editor={clipEditor} zoomSelection={zoomSelection} />
-      )}
-      {activeProject && (
         <SelectionInspector
           tracks={activeProject.tracks || []}
           selection={dragSelection}
           projectDuration={getProjectDuration()}
           setSelectionRange={setSelectionRange}
-          deleteSelection={() => {
-            if (dragSelection) applyDeleteCut(dragSelection.trackId, dragSelection.start, dragSelection.end);
-          }}
           fadeOutMs={fadeOutDurationMs}
           fadeInMs={fadeInDurationMs}
           setFadeOutMs={setFadeOutDurationMs}
           setFadeInMs={setFadeInDurationMs}
-          silenceSelectionOnAll={() => {
-            if (!dragSelection) return;
-            applySilenceRange(
-              (activeProject.tracks || []).map((t) => t.id),
-              Math.min(dragSelection.start, dragSelection.end),
-              Math.max(dragSelection.start, dragSelection.end)
-            );
-          }}
-          quickSilence={quickSilence}
           regionPlaying={regionPlaying}
           playSelection={playSelection}
           stopRegion={pausePlayback}
@@ -1066,7 +1071,6 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
         setModelFilter={setModelFilter}
         showLayoutControls={showLayoutControls}
         setShowLayoutControls={setShowLayoutControls}
-        leftOffset={activeProject?.video_file ? (layout.videoExpanded ? layout.videoWidth : 40) : 0}
         zoomLevel={zoomLevel}
         setZoomLevel={zoomAtPlayhead}
         onFitTimeline={fitTimeline}
@@ -1077,7 +1081,12 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
         layout={layout}
         updateLayout={updateLayout}
         resetLayout={resetLayout}
-      />
+        canZoomSelection={!!clipEditor.range}
+        onZoomSelection={zoomSelection}
+      >
+        {activeProject && <ClipEditingToolbar tracks={tracks} editor={clipEditor} duration={duration}
+          onSilence={silenceSelection} quickSilence={quickSilence} />}
+      </StudioToolbar>
 
       {/* Center Studio Workspace */}
       <div className="studio-center flex-1 flex overflow-hidden min-h-0">
@@ -1117,7 +1126,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
                     seekTo={seekTo}
                     activeTracks={activeProject.tracks || []}
                     timelineRulerRef={timelineRulerRef}
-                    markers={markers}
+                    markers={timelineMarkers}
                     onMarkerJump={jumpToMarker}
                     onMarkerRename={renameMarker}
                     onMarkerRemove={removeMarker}
@@ -1128,7 +1137,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
               {/* Stem Track Lanes */}
               {visibleTracks.length > 0 ? (
                 visibleTracks.map((track) => (
-                  <div key={track.id} className={`studio-track flex border-b border-gray-800/80 ${track.muted ? "studio-track-muted" : ""} ${minimizedTracks[`${activeProject.id}:${track.id}`] ? "studio-track-minimized" : ""}`} style={{ "--track-color": track.color || "#3b82f6" }}>
+                  <div key={track.id} className={`studio-track flex border-b border-gray-800/80 ${track.muted ? "studio-track-muted" : ""} ${minimizedTracks[`${activeProject.id}:${track.id}`] ? "studio-track-minimized" : ""} ${clipEditor.focusId === track.id ? "studio-track-focused" : ""}`} onMouseDownCapture={() => clipEditor.setFocusTrack(track.id)} style={{ "--track-color": track.color || "#3b82f6" }}>
                     {/* Left Track Controls */}
                     <TrackLaneControls
                       condensed={fitFiveTracks}
@@ -1146,7 +1155,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
                       setTrackVolume={setTrackVolume}
                       setTrackPan={(id, pan) => {
                         setTrackPan(id, pan);
-                        updateProjectTracks(activeProject.tracks.map(item => item.id === id ? { ...item, pan } : item));
+                        updateProjectTracks(activeProject.tracks.map(item => item.id === id ? { ...item, pan } : item), { mergeKey: `pan:${id}` });
                       }}
                       handleNormalizeTrack={handleNormalizeTrack}
                       handleScanBleed={handleScanBleed}
@@ -1156,6 +1165,7 @@ function AudioStudioTab({ isActive = true, initialFilePath = null, onClearInitia
                     {/* Right Waveform Lane */}
                     <TrackWaveform
                       track={track}
+                      bleedRegions={(track.bleed_regions || []).flatMap(region => timelineRegions(timeCuts, region))}
                       duration={duration}
                       currentTimeRef={currentTimeRef}
                       isPlaying={isPlaying}

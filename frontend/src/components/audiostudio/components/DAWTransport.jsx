@@ -52,7 +52,7 @@ export function DAWTransport({
               startPlayback(activeTracks);
             }
           }}
-          className={`p-2 rounded-xl text-white font-bold transition shadow-lg flex items-center justify-center ${
+          className={`studio-play p-2 rounded-xl text-white font-bold transition shadow-lg flex items-center justify-center ${
             isPlaying
               ? "bg-amber-600 hover:bg-amber-500 shadow-amber-600/30"
               : "bg-blue-600 hover:bg-blue-500 shadow-blue-600/30"
@@ -68,7 +68,7 @@ export function DAWTransport({
         {/* Stop */}
         <button
           onClick={stopPlayback}
-          className="p-2 bg-[#172038] hover:bg-gray-800 text-gray-300 hover:text-white rounded-xl transition border border-gray-700/60"
+          className="studio-stop p-2 bg-[#172038] hover:bg-gray-800 text-gray-300 hover:text-white rounded-xl transition border border-gray-700/60"
           title={t("st.transport.stopTitle")}
           aria-label={t("st.transport.stop")}
         >
@@ -132,18 +132,19 @@ export function DAWTransport({
             <VolumeX className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">{t("st.transport.silence")}</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setActiveTool("cut")}
+            aria-pressed={activeTool === "cut"}
+            title={t("st.transport.cutToolTitle")}
+            className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 transition ${
+              activeTool === "cut" ? "bg-rose-600 text-white shadow-sm" : "text-gray-400 hover:text-white"
+            }`}
+          >
+            <Scissors className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{t("st.transport.cut")}</span>
+          </button>
         </div>
-
-        <button
-          type="button"
-          onClick={() => setActiveTool("cut")}
-          aria-pressed={activeTool === "cut"}
-          title={t("st.transport.cutToolTitle")}
-          className={`studio-transport-control flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${activeTool === "cut" ? "border-rose-400 bg-rose-600 text-white" : "border-gray-700/60 bg-[#172038] text-gray-300 hover:text-white"}`}
-        >
-          <Scissors className="w-3.5 h-3.5" />
-          <span>{t("st.transport.cut")}</span>
-        </button>
 
         {/* Marker */}
         <button

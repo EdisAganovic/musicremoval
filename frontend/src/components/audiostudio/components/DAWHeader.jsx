@@ -1,5 +1,5 @@
 import { HistoryMenu } from "./HistoryMenu";
-import { InfoHint } from "./InfoHint";
+import { StudioMenu } from "./StudioMenu";
 import React, { useState, useRef, useEffect } from "react";
 import {
   FolderOpen,
@@ -14,7 +14,8 @@ import {
   Trash2,
   ChevronDown,
   Layers,
-  ListTodo
+  ListTodo,
+  Music
 } from "lucide-react";
 import { useLanguage } from "../../../i18n/LanguageContext";
 
@@ -106,18 +107,6 @@ export function DAWHeader({
               data-studio-control="icon"
             >
               <Save className="w-3.5 h-3.5" />
-            </button>
-          )}
-
-          {/* Delete Active Project Button */}
-          {activeProject && (
-            <button
-              onClick={() => handleDeleteProject(activeProject.id, activeProject.name)}
-              className="p-1.5 bg-red-950/40 hover:bg-red-900/60 text-red-400 hover:text-red-300 border border-red-800/40 rounded-lg transition"
-              title={t("st.header.deleteProjectTitle", { name: activeProject.name })}
-              data-studio-control="danger"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
             </button>
           )}
 
@@ -242,30 +231,20 @@ export function DAWHeader({
             <span>{t("st.header.importVoice")}</span>
           </button>
 
-          {/* Export actions live together on the far right */}
-          <button onClick={onBatchExports} style={{ marginLeft: "auto" }} className="px-3 py-1.5 bg-[#11192e] border border-gray-700/80 rounded-lg text-xs font-semibold flex items-center gap-1.5" title={t("st.header.batchExportsTitle")}><ListTodo className="w-3.5 h-3.5" /><span>{t("st.header.batchExports")}</span></button>
-          <button
-            onClick={handleExportMix}
-            disabled={isRendering}
-            className="px-3 py-1.5 bg-[#11192e] hover:bg-white/5 border border-gray-700/80 disabled:opacity-50 text-gray-200 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition"
-            title={t("st.header.exportMixTitle")}
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>{isRendering ? renderProgress || t("st.header.rendering") : t("st.header.exportMix")}</span>
-          </button>
-          <InfoHint topic="exportMix" />
-
-          {/* One Render: MP3 + MP4 with the video cut to match */}
-          <button
-            onClick={onRender}
-            disabled={isRendering}
-            className="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition shadow-md shadow-blue-500/20"
-            title={t("st.render.buttonTitle")}
-            data-variant="primary"
-          >
-            <Clapperboard className="w-3.5 h-3.5" />
-            <span>{t("st.render.button")}</span>
-          </button>
+          {/* Every way to get the result out lives in one menu */}
+          <StudioMenu className="studio-export-menu" align="right" closeOnPick disabled={isRendering} title={t("st.header.exportTitle")}
+            label={<><Download size={14} />{isRendering ? renderProgress || t("st.header.rendering") : t("st.header.export")}</>}>
+            {[
+              { key: "render", icon: <Clapperboard size={16} />, run: onRender },
+              { key: "exportMix", icon: <Music size={16} />, run: handleExportMix },
+              { key: "batchExports", icon: <ListTodo size={16} />, run: onBatchExports },
+            ].map(({ key, icon, run }) => (
+              <button key={key} onClick={() => run()}>
+                {icon}
+                <span><strong>{t(`st.header.${key}`)}</strong><small>{t(`st.header.${key}Title`)}</small></span>
+              </button>
+            ))}
+          </StudioMenu>
         </div>
       )}
     </header>

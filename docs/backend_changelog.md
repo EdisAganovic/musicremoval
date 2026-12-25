@@ -9,6 +9,9 @@
 - Fixed the temp-file cleanup: it looked for scratch folders inside `backend/` instead of the project root, so `_temp` (tens of GB of leftovers) was never cleaned. It now cleans `_temp`, `spleeter_out`, `demucs_out` and `_processing_intermediates` in the project root, and never touches `uploads` (your Library files).
 - `POST /api/separation/clear-finished` empties the separation queue panel's "Recently finished" list (tasks are kept, only hidden). The list also starts empty after every app start.
 - Removed the stale-process cleanup that relied on `wmic` (gone from current Windows) and its `POST /api/diagnostics/kill-stale` endpoint.
+- Studio normalize (peak and LUFS) writes a new file next to the track's audio instead of overwriting it. Tracks gain `audio_versions` and `audio_version`; `save-state` accepts `audio_version` (null = original) so Undo can switch back. Deleting a track deletes its versions too.
+- Studio mixdown pans exactly like the browser preview (StereoPannerNode law); centre and near-centre pans no longer drop in level.
+- Studio limiter turns down only the audio around a peak (50 ms look-ahead) instead of the whole mix.
 
 ### [Added]
 - `POST /api/yt-formats` also returns the video `description` (up to 3,000 characters); the separation queue snapshot includes `instrumental_file`. Video downloads prefer H.264 video with AAC audio.

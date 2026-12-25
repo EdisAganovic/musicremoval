@@ -29,7 +29,7 @@
 .studio-center { order: 2; }
 .studio-timeline { background: #0b0f13; scrollbar-color: #3b4652 #10151a; }
 .studio-mixer-heading { position: sticky; left: 0; z-index: 35; background: #181e25; font-size: 10px; letter-spacing: .09em; min-height: 34px; }
-.studio-mixer-heading, .studio-track-controls { width: var(--studio-mixer-width); }
+.studio-workspace .studio-mixer-heading, .studio-workspace .studio-track-controls { width: var(--studio-mixer-width); }
 .studio-track { height: max(var(--studio-min-track-height, 144px), var(--studio-track-height, 144px)); flex-shrink: 0; }
 .studio-track-controls { position: sticky; left: 0; z-index: 25; background: #141a20; border-left: 3px solid var(--track-color); }
 .studio-track-controls > div:first-child { min-width: 0; }
@@ -52,9 +52,9 @@
 .studio-compact .studio-track-controls > div:nth-child(2) { margin-top: 3px; margin-bottom: 3px; }
 .studio-transport { order: 4; flex-shrink: 0; background: #161c23; border-top: 1px solid var(--studio-line); padding-top: 12px; padding-bottom: 12px; }
 .studio-transport > div { flex-wrap: wrap; }
-.studio-transport button[title="Play / Pause (Spacebar)"], .studio-transport button[aria-label="Stop"] { display: flex; align-items: center; gap: 6px; padding: 8px 12px; font-size: 12px; }
-.studio-transport button[title="Play / Pause (Spacebar)"] { background: var(--studio-accent); color: #251b08; box-shadow: none; border-radius: 8px; }
-.studio-transport button[title="Play / Pause (Spacebar)"] svg { fill: #251b08; }
+.studio-transport button.studio-play, .studio-transport button.studio-stop { display: flex; align-items: center; gap: 6px; padding: 8px 12px; font-size: 12px; }
+.studio-transport button.studio-play { background: var(--studio-accent); color: #251b08; box-shadow: none; border-radius: 8px; }
+.studio-transport button.studio-play svg { fill: #251b08; }
 .studio-transport span.text-blue-400 { color: #f4cb7c; }
 .studio-minimap { order: 3; flex-shrink: 0; }
 .studio-status { order: 5; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; padding: 7px 20px; background: #0f1419; border-top: 1px solid var(--studio-line); color: #8996a5; font-size: 10px; flex-shrink: 0; }
@@ -205,8 +205,8 @@
 .studio-transport .studio-transport-control { padding-top: 2px; padding-bottom: 2px; }
 .studio-transport .studio-transport-control button { height: 30px; min-height: 30px; padding-top: 0; padding-bottom: 0; display: inline-flex; align-items: center; justify-content: center; }
 .studio-transport .studio-snap-control select { height: 30px; line-height: 30px; padding-top: 0; padding-bottom: 0; }
-.studio-transport button[title="Play / Pause (Spacebar)"], .studio-transport button[aria-label="Stop"] { min-height: 36px; padding: 7px 11px; border-radius: 6px; font-size: 11px; font-weight: 600; }
-.studio-transport button[title="Play / Pause (Spacebar)"] { background: #efbe62; border: 1px solid #f7cb7b; }
+.studio-transport button.studio-play, .studio-transport button.studio-stop { min-height: 36px; padding: 7px 11px; border-radius: 6px; font-size: 11px; font-weight: 600; }
+.studio-transport button.studio-play { background: #efbe62; border: 1px solid #f7cb7b; }
 .studio-transport button[aria-pressed="true"] { background: #303b47; color: #f2d08a; box-shadow: inset 0 0 0 1px #59636d; }
 .studio-transport .studio-channel-meter { width: 160px; border-radius: 6px; padding: 5px 7px; }
 .studio-transport .studio-channel-meter-row { height: 12px; }
@@ -253,34 +253,50 @@
 /* MIXER heading text lines up with the track names and the right-hand controls below it (both use 10px side padding) */
 .studio-workspace .studio-mixer-heading { padding-left: 10px; padding-right: 10px; }
 @media (max-width: 1100px) { .studio-workspace .studio-mixer-heading, .studio-workspace .studio-mini-controls, .studio-workspace .studio-track-controls { width: clamp(240px, var(--studio-mixer-width), 280px); } }
-/* Search and source filter start at the left edge; the workspace title follows them */
 
-.studio-workspace .studio-toolbar .studio-search { width: 260px; }
-.studio-workspace .studio-toolbar .studio-search { width: calc(var(--studio-mixer-width) - 20px); min-width: 200px; }
+.studio-workspace .studio-toolbar .studio-search { width: 180px; }
 .studio-workspace .studio-toolbar .studio-ruler-zoom { margin-left: auto; }
-.studio-workspace .studio-toolbar { flex-wrap: nowrap; }
-.studio-workspace .studio-heading-cell { flex-shrink: 0; margin-right: -16px; padding-left: 20px; overflow: hidden; box-sizing: border-box; }
-.studio-workspace .studio-heading-cell .studio-heading { margin: 0; }
+.studio-workspace .studio-toolbar { flex-wrap: wrap; gap: 8px 14px; padding: 7px 12px; z-index: 45; }
 
 .studio-action-group { align-items: center; }
 .studio-action-group > button { height: 34px !important; min-height: 34px; padding-top: 0 !important; padding-bottom: 0 !important; box-sizing: border-box; }
 .studio-action-group > button[aria-label], .studio-action-group > button.inline-grid { width: 34px; padding: 0 !important; }
 
-/* Selection inspector: exact times and fades, listening, quick silence */
+/* Selection inspector: exact times, fades and listening */
 .studio-inspector { order: 4; flex-shrink: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; padding: 7px 20px; background: #12181f; border-top: 1px solid var(--studio-line); }
 .studio-inspector-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .studio-inspector-title { font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #6f7b8a; margin-right: 2px; }
 .studio-inspector-sep { width: 1px; height: 18px; background: #2b333c; }
 .studio-inspector input[type=number]::-webkit-inner-spin-button { opacity: .5; }
-.studio-clip-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 12px; background: #101920; border-bottom: 1px solid #2a3540; font-size: 11px; color: #d1d5db; z-index: 45; }
-.studio-clip-toolbar button, .studio-clip-toolbar select, .studio-clip-toolbar summary { display: inline-flex; align-items: center; gap: 5px; padding: 5px 8px; border: 1px solid #344252; border-radius: 6px; background: #17232d; cursor: pointer; }
-.studio-clip-toolbar select { max-width: 160px; }
-.studio-clip-toolbar button:hover { background: #283b49; }
+.studio-clip-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; color: #d1d5db; }
+.studio-clip-toolbar > button, .studio-menu > summary { display: inline-flex; align-items: center; gap: 5px; padding: 5px 8px; border: 1px solid #344252; border-radius: 6px; background: #17232d; cursor: pointer; }
+.studio-clip-toolbar > button { min-height: 28px; }
+.studio-clip-toolbar > button:not(:disabled):hover, .studio-menu > summary:hover { background: #283b49; }
 .studio-clip-toolbar button:disabled { opacity: .35; cursor: default; }
-.studio-clip-toolbar label { display: flex; align-items: center; gap: 5px; }
-.studio-clip-toolbar details { position: relative; }
-.studio-clip-group-menu { position: absolute; right: 0; top: 100%; min-width: 220px; max-height: 280px; overflow: auto; background: #101920; border: 1px solid #536578; border-radius: 6px; padding: 10px; box-shadow: 0 10px 30px #0008; }
-.studio-clip-group-menu label { padding: 7px 0; }
+/* Dropdowns: Apply to, More, Export */
+.studio-menu { position: relative; font-size: 11px; }
+.studio-menu > summary { list-style: none; min-height: 28px; box-sizing: border-box; user-select: none; }
+.studio-menu > summary::-webkit-details-marker { display: none; }
+.studio-menu > summary:focus-visible { outline: 2px solid var(--studio-accent); outline-offset: 2px; }
+.studio-menu > summary[aria-disabled="true"] { opacity: .5; cursor: default; }
+.studio-menu-panel { position: absolute; top: calc(100% + 4px); z-index: 50; display: flex; flex-direction: column; gap: 2px; width: max-content; min-width: 210px; max-width: min(340px, 90vw); max-height: 320px; overflow: auto; padding: 6px; background: #101920; border: 1px solid #536578; border-radius: 8px; box-shadow: 0 10px 30px #0008; color: #d1d5db; }
+.studio-menu-left { left: 0; }
+.studio-menu-right { right: 0; }
+.studio-menu-panel button, .studio-menu-panel label, .studio-menu-row { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 5px; text-align: left; cursor: pointer; }
+.studio-menu-panel button:hover, .studio-menu-panel > label:hover { background: #283b49; }
+.studio-menu-panel button[aria-pressed="true"] { color: #f4cb7c; background: #f4bf561a; }
+.studio-menu-row label { padding: 0; }
+.studio-menu-panel hr { margin: 4px 0; border: 0; border-top: 1px solid #2a3540; }
+.studio-export-menu { margin-left: auto; }
+.studio-export-menu > summary { height: 34px; padding: 0 14px; background: #efbe62; color: #221a0c; border-color: #f7cb7b; font-weight: 700; }
+.studio-export-menu > summary:hover { background: #f8cc7c; }
+.studio-export-menu .studio-menu-panel button { align-items: flex-start; }
+.studio-export-menu .studio-menu-panel svg { flex-shrink: 0; margin-top: 1px; }
+.studio-export-menu strong, .studio-export-menu small { display: block; }
+.studio-export-menu small { margin-top: 2px; color: #91a0af; font-size: 10px; line-height: 1.5; }
+/* The track that Paste and other edits go to */
+.studio-workspace .studio-track-focused :is(.studio-mini-controls, .studio-track-controls)::before { width: 7px; }
+.studio-workspace .studio-track-focused :is(.studio-mini-controls, .studio-track-controls) { background: #1b2935 !important; }
 .studio-audio-clip { position: absolute; top: 3px; bottom: 3px; border: 1px solid var(--clip-color); border-radius: 4px; background: #15212de0; z-index: 5; min-width: 2px; }
 .studio-audio-clip-selected { outline: 2px solid #fbbf24; outline-offset: -1px; z-index: 6; }
 .studio-clip-header { height: 21px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 10px; overflow: hidden; background: color-mix(in srgb, var(--clip-color) 30%, #101920); color: #e5e7eb; font-size: 10px; cursor: grab; white-space: nowrap; }
@@ -332,3 +348,8 @@
 }
 .studio-clip-silence button:hover { color: #fff; background: rgba(180, 83, 9, .9); }
 .studio-clip-toolbar .studio-clip-cuts { padding: 4px 8px; border-radius: 999px; background: rgba(245, 158, 11, .14); color: #fbbf24; border: 1px solid rgba(245, 158, 11, .35); font-weight: 600; }
+/* Keep the edit bar on one row: Shortcuts and View become icons (their titles stay) */
+.studio-workspace .studio-toolbar { container-type: inline-size; }
+@container (max-width: 1240px) {
+  .studio-view-controls > button > span { display: none; }
+}

@@ -94,3 +94,26 @@ test('cut-time keeps the right video parts and maps timeline to video time', asy
   assert.equal(sourceTimeAt([], 31), 31);
   assert.deepEqual(projectTimeCuts([{ time_cuts: cuts }, { id: 'new stem' }]), cuts);
 });
+
+test('markers and regions follow cut time and return when it is undone', async () => {
+  const { timelineTimeAt, timelineRegions, sourceTimeAt } = await import('../src/components/audiostudio/utils/clipEdits.js');
+  const cuts = [{ start: 2, end: 4 }, { start: 5, end: 6 }]; // the second removes 7-8 of the original
+  assert.equal(timelineTimeAt([], 8), 8);
+  assert.equal(timelineTimeAt(cuts, 1), 1);
+  assert.equal(timelineTimeAt(cuts, 3), null);
+  assert.equal(timelineTimeAt(cuts, 9), 6);
+  assert.equal(sourceTimeAt(cuts, timelineTimeAt(cuts, 9)), 9);
+  assert.deepEqual(timelineRegions(cuts, { start: 1, end: 5 }).map(r => [r.start, r.end]), [[1, 2], [2, 3]]);
+  assert.deepEqual(timelineRegions(cuts, { start: 2.5, end: 3.5 }), []);
+});
+
+test('overlapping silences combine without overlapping automation', async () => {
+  const { cutGainPieces } = await import('../src/components/audiostudio/utils/cutEnvelope.js');
+  const pieces = cutGainPieces([{ start: 1, end: 3, fade_in_ms: 100, fade_out_ms: 100 }, { start: 2.95, end: 5, fade_in_ms: 100, fade_out_ms: 100 }]);
+  pieces.forEach((piece, i) => { if (piece.curve) assert.ok(piece.end <= pieces[i + 1].start + 1e-9); });
+  const bump = pieces.filter(p => p.curve && p.start > 2 && p.end < 4);
+  assert.ok(bump.every(p => Math.max(...p.curve) <= 1) && bump.length > 0);
+  assert.equal(pieces.at(-1).value, 1);
+  assert.equal(pieces.at(-1).start, 5);
+  assert.deepEqual(cutGainPieces([], 3), [{ start: 3, value: 1 }]);
+});

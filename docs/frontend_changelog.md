@@ -20,8 +20,14 @@
 - Downloader: the big paste box folds to two lines after Analyze; progress with speed, time left, running time and Cancel replaces the Download buttons while a download runs (settings lock); one "Download complete" card at the top with Play, Open in Separation, Show in Library and Download another; the clean-link note shows only for playlist/time parameters; the queue starts open with the active download first; Audio/Video choice is remembered; desktop notification when a download finishes in a background window.
 - Separation queue: "Recently finished" has a Clear button and starts empty after every app start.
 - Removed the unused old Downloader layout and its components (about 800 lines).
+- **Audio Studio**: simpler layout. Split, Silence, Delete, Cut time and the clipboard sit in one toolbar row; "Apply to" picks the tracks for all of them (it replaces the All stems, Group and Quick silence track pickers); fades and "silence first/last N seconds" are under More; all exports are in one Export menu; the Scissors tool sits next to Select and Silence. Click a track to paste into it (it is highlighted). Search and source filter appear only with more than five tracks.
 
 ### [Fixed]
+- **Audio Studio**: overlapping silenced parts no longer stop playback from starting.
+- **Audio Studio**: Undo restores a track's original audio after Normalize or loudness leveling.
+- **Audio Studio**: one volume or pan drag is one undo step; history keeps the last 200 steps and no longer copies waveforms.
+- **Audio Studio**: markers and highlighted bleed regions move with Cut time; a marker inside a removed part comes back on Undo.
+- **Audio Studio**: mono tracks play at the same level as in the export.
 - Undo history no longer records a duplicate "Edit" step.
 - Studio transport bar wraps instead of overlapping on medium widths.
 

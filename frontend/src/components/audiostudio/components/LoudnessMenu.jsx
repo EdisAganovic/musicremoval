@@ -122,7 +122,7 @@ export function LoudnessMenu({ tracks, onMeasure, onNormalize }) {
                 onClick={normalizeAll}
                 disabled={busy || offTarget === 0}
                 className="h-8 rounded-lg bg-blue-600 px-3 text-xs font-bold text-white hover:bg-blue-500 disabled:opacity-40"
-                title="Rewrites each off-target track's audio to the goal loudness. This cannot be undone with Undo."
+                title={t("st.loud.levelTitle")}
               >
                 Level all to {TARGET} LUFS
               </button>

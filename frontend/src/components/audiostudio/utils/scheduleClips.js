@@ -1,4 +1,5 @@
 import { clipFade } from './clipEdits.js';
+import { scheduleCurve } from './cutEnvelope.js';
 
 export function scheduleClips(ctx, track, buffers, output, offset, applySourceCuts) {
   const nodes = [];
@@ -23,7 +24,7 @@ export function scheduleClips(ctx, track, buffers, output, offset, applySourceCu
     for (const [from, to] of [[elapsed, fadeIn], [Math.max(elapsed, clip.duration - fadeOut), clip.duration]]) {
       if (to <= from || (from >= fadeIn && fadeOut === 0)) continue;
       const curve = Float32Array.from({ length: 64 }, (_, i) => clipFade(clip, from + (to - from) * i / 63));
-      fadeGain.gain.setValueCurveAtTime(curve, when + from - elapsed, to - from);
+      scheduleCurve(fadeGain.gain, curve, when + from - elapsed, when + to - elapsed);
     }
     source.start(when, clip.source_start + elapsed, length - elapsed);
     nodes.push(source, sourceGain, fadeGain);

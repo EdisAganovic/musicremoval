@@ -4,7 +4,18 @@ import fs from "node:fs";
 
 const HOOK_PATH = new URL("../src/components/audiostudio/hooks/useAudioEngine.js", import.meta.url);
 const AUDIO_MATH_URL = new URL("../src/components/audiostudio/utils/audioMath.js", import.meta.url).href;
+const CUT_ENVELOPE_URL = new URL("../src/components/audiostudio/utils/cutEnvelope.js", import.meta.url).href;
 const CHANNEL_LEVELS_URL = new URL("../src/components/audiostudio/utils/channelLevels.js", import.meta.url).href;
+
+// Browsers throw NotSupportedError when an event lands inside a scheduled curve.
+function assertNoOverlap(scheduled, start, end) {
+  const lastCancel = scheduled.map((e) => e.type).lastIndexOf("cancelScheduledValues");
+  for (const event of scheduled.slice(lastCancel + 1)) {
+    const at = event.time ?? event.startTime;
+    const inside = event.type === "setValueCurveAtTime" && start < at + event.duration && end >= at && !(start === end && start === at);
+    if (inside || (end > start && at > start && at < end)) throw new Error("NotSupportedError: overlapping automation");
+  }
+}
 
 class MockAudioParam {
   constructor(initialValue = 1) {
@@ -17,6 +28,7 @@ class MockAudioParam {
   }
 
   setValueAtTime(value, time) {
+    assertNoOverlap(this.scheduled, time, time);
     this.value = value;
     this.scheduled.push({ type: "setValueAtTime", value, time });
   }
@@ -27,6 +39,7 @@ class MockAudioParam {
   }
 
   setValueCurveAtTime(values, startTime, duration) {
+    assertNoOverlap(this.scheduled, startTime, startTime + duration);
     this.scheduled.push({
       type: "setValueCurveAtTime",
       values: Array.from(values),
@@ -230,9 +243,10 @@ async function loadHookModule() {
       'const BACKEND_URL = "http://localhost:5170";'
     )
     .replace(
-      /import\s*\{\s*makeHannCurve,\s*generatePeaks\s*\}\s*from\s*["']\.\.\/utils\/audioMath["'];/,
-      `import { makeHannCurve, generatePeaks } from "${AUDIO_MATH_URL}";`
+      /import\s*\{\s*generatePeaks\s*\}\s*from\s*["']\.\.\/utils\/audioMath["'];/,
+      `import { generatePeaks } from "${AUDIO_MATH_URL}";`
     )
+    .replace('"../utils/cutEnvelope.js"', `"${CUT_ENVELOPE_URL}"`)
     .replace(
       /import\s*\{\s*SILENT_LEVELS,\s*readStereoLevels\s*\}\s*from\s*["']\.\.\/utils\/channelLevels["'];/,
       `import { SILENT_LEVELS, readStereoLevels } from "${CHANNEL_LEVELS_URL}";`
@@ -470,6 +484,22 @@ test("hard cuts mute the complete gap and restore sound exactly at its end", asy
     const initial = gain.scheduled.find((event) => event.type === "setValueAtTime" && event.time === ctx.currentTime);
     assert.equal(initial?.value, expected, `gain at ${offset}s`);
   }
+});
+
+test("overlapping silences with fades still play, from any position", async () => {
+  const { engine, contexts } = await setupEngine({ duration: 20 });
+  const track = { id: "t1", audio_url: "/t1.wav", volume: 0.8, cuts: [
+    { start: 1, end: 3, fade_out_ms: 100, fade_in_ms: 100 },
+    { start: 2.95, end: 5, fade_out_ms: 100, fade_in_ms: 100 },
+    { start: 4.2, end: 4.4, fade_out_ms: 50, fade_in_ms: 50 },
+    { start: 5, end: 6, fade_out_ms: 480, fade_in_ms: 480 },
+  ] };
+  await engine.loadTrackAudio(track);
+  contexts[0].currentTime = 7.123;
+  engine.startPlayback([track]);
+  assert.equal(contexts[0].createdSources.length, 1);
+  for (const offset of [0.5, 1.05, 2.93, 2.97, 3.02, 4.3, 4.96, 5.3, 6]) engine.seekTo(offset, [track]);
+  assert.equal(contexts[0].gainNodes[1].channelCountMode, "explicit", "mono tracks must upmix like the export");
 });
 
 test("clips schedule source offsets, preserve fades when seeking and restart after live moves", async () => {

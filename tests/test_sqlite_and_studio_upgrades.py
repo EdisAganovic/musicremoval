@@ -99,7 +99,7 @@ class StudioPeakCacheAndLufsTests(unittest.TestCase):
             self.assertEqual(res["status"], "normalized")
             self.assertEqual(res["mode"], "lufs")
 
-            norm_audio, _ = sf.read(wav_path, dtype="float32")
+            norm_audio, _ = sf.read(res["project"]["tracks"][0]["file_path"], dtype="float32")
             new_rms = float(np.sqrt(np.mean(np.square(norm_audio))))
             self.assertGreater(new_rms, orig_rms * 2.0)
 

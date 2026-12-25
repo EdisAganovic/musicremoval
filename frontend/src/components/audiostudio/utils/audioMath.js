@@ -29,18 +29,6 @@ export function snapToGrid(time, snapSec) {
   return Math.round(time / snapSec) * snapSec;
 }
 
-export function makeHannCurve(isFadeOut) {
-  const n = 64;
-  const curve = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const t = i / (n - 1);
-    curve[i] = isFadeOut
-      ? 0.5 * (1.0 + Math.cos(Math.PI * t))
-      : 0.5 * (1.0 - Math.cos(Math.PI * t));
-  }
-  return curve;
-}
-
 export function calcVuLevel(pcm) {
   if (!pcm || pcm.length === 0) return 0;
   let sum = 0;

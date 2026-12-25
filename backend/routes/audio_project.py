@@ -6,7 +6,7 @@ ROLE: Complete API backend for Audio Projects:
       - Multi-Model separation pass stacking (TIGER, Roformer, Demucs, Spleeter)
       - External voiceover/dubbing track import
       - AI Music Bleed Heatmap Scanner
-      - NumPy Hann-fade mixer with Soft-Knee True-Peak Limiting
+      - NumPy Hann-fade mixer with look-ahead peak limiting
       - Direct video remuxing
       - Preset templates
 """
@@ -84,6 +84,8 @@ class TrackState(BaseModel):
     timeline_duration: float | None = Field(default=None, ge=0)
     # Cut-time edits (remove time from every stem and the video), in edit order.
     time_cuts: list[TimeCut] | None = None
+    # Which registered audio file the track plays; null means the original.
+    audio_version: str | None = None
 
 
 class ProjectSaveRequest(BaseModel):
@@ -435,24 +437,41 @@ async def delete_project_track(project_id: str, track_id: str):
     if any(c.get('source_track_id') == track_id for t in tracks if t['id'] != track_id for c in t.get('clips') or []):
         raise HTTPException(status_code=409, detail="This track supplies audio to clips on another track. Remove those clips first.")
 
-    # If it's a generated or imported stem (not the source_wav), delete file from disk
-    file_path = target.get("file_path")
-    source_wav = data.get("source_wav")
-    if file_path and not Path(file_path).resolve().is_relative_to(Path(get_project_dir(project_id)).resolve()):
+    # Delete generated or imported stems and their normalized versions, but never source_wav
+    source_wav = os.path.abspath(data.get("source_wav") or "")
+    project_root = Path(get_project_dir(project_id)).resolve()
+    paths = {p for p in [target.get("file_path"), *(v.get("file_path") for v in (target.get("audio_versions") or {}).values())] if p}
+    if any(not Path(p).resolve().is_relative_to(project_root) for p in paths):
         raise HTTPException(status_code=403, detail="Track audio is outside this project")
-    if file_path and os.path.exists(file_path) and os.path.abspath(file_path) != os.path.abspath(source_wav or ""):
-        with audio_asset_lock:
-            if os.path.exists(file_path):
-                try:
-                    os.remove(file_path)
-                    print(f"[Audio Studio] Removed stem file from disk: {file_path}")
-                except Exception as e:
-                    print(f"Warning: Could not remove stem file {file_path}: {e}")
+    with audio_asset_lock:
+        for path in paths:
+            if os.path.abspath(path) == source_wav or not os.path.exists(path):
+                continue
+            try:
+                os.remove(path)
+                print(f"[Audio Studio] Removed stem file from disk: {path}")
+            except Exception as e:
+                print(f"Warning: Could not remove stem file {path}: {e}")
 
     data["tracks"] = [t for t in tracks if t["id"] != track_id]
     data["updated_at"] = time.time()
     save_project_json(project_id, data)
     return {"status": "deleted", "track_id": track_id, "project": data}
+
+
+ORIGINAL_AUDIO = "original"
+
+
+def _use_audio_version(track: dict, version_id: str) -> None:
+    """Point a track at one of its server-registered audio files."""
+    version = track["audio_versions"][version_id]
+    track["file_path"] = version["file_path"]
+    track["audio_url"] = version["audio_url"]
+    track["peaks"] = version.get("peaks") or compute_audio_peaks(version["file_path"])
+    if version_id == ORIGINAL_AUDIO:
+        track.pop("audio_version", None)
+    else:
+        track["audio_version"] = version_id
 
 
 @router.post("/{project_id}/track/{track_id}/normalize")
@@ -463,81 +482,87 @@ async def normalize_track(
     mode: str = "peak",
     target_lufs: float = -14.0,
 ):
-    """Normalizes track audio by sample peak (-0.5 dB) or integrated loudness (LUFS)."""
+    """Normalizes track audio by sample peak (-0.5 dB) or integrated loudness (LUFS).
+
+    The original file is never changed: the result is a separate audio version of the
+    track, so undo can switch back to it (see ``audio_version`` in save-state).
+    """
     data = load_project_json(project_id)
     track = next((t for t in data.get("tracks", []) if t["id"] == track_id), None)
     if not track:
         raise HTTPException(status_code=404, detail="Track not found")
 
-    file_path = track.get("file_path")
+    versions = track.get("audio_versions") or {}
+    original = versions.get(ORIGINAL_AUDIO) or {
+        "file_path": track.get("file_path"), "audio_url": track.get("audio_url"), "peaks": track.get("peaks"),
+    }
+    file_path = original["file_path"]
     if not file_path or not os.path.exists(file_path):
         raise HTTPException(status_code=404, detail="Track audio file not found on disk")
 
     if mode not in ("peak", "lufs"):
         raise HTTPException(status_code=400, detail="mode must be 'peak' or 'lufs'")
 
+    # Always made from the original, so repeating it reuses the file instead of piling up copies.
+    target = target_lufs if mode == "lufs" else target_peak_db
+    version_id = f"{mode}_{target:g}".replace(".", "p")
+    source = Path(file_path)
+    output = source.with_name(f"{source.stem}_{version_id}{source.suffix}")
+    label = f"{target_lufs} LUFS" if mode == "lufs" else f"Peak: {target_peak_db} dBFS"
+
     def _do_normalize():
         with audio_asset_lock:
             info = sf.info(file_path)
-            if mode == "lufs":
-                from modules.module_ffmpeg import FFMPEG_EXE, tracked_run
-                orig_audio, _ = sf.read(file_path, dtype='float32')
-                orig_rms = float(np.sqrt(np.mean(np.square(orig_audio)))) if orig_audio.size else 0.0
-                temp_path = Path(file_path).with_name(f".norm_lufs_{uuid.uuid4().hex}{Path(file_path).suffix}")
-                try:
-                    cmd = [
+            audio_np, sr = sf.read(file_path, dtype='float32')
+            if not audio_np.size or np.max(np.abs(audio_np)) < 1e-6:
+                return None  # silence has nothing to normalize
+            temp_path = source.with_name(f".norm_{uuid.uuid4().hex}{source.suffix}")
+            try:
+                if mode == "lufs":
+                    from modules.module_ffmpeg import FFMPEG_EXE, tracked_run
+                    orig_rms = float(np.sqrt(np.mean(np.square(audio_np))))
+                    tracked_run([
                         FFMPEG_EXE, "-y", "-loglevel", "error",
                         "-i", file_path,
                         "-af", f"loudnorm=I={target_lufs}:TP=-1.0:LRA=11",
                         "-ar", str(info.samplerate),
                         str(temp_path),
-                    ]
-                    tracked_run(cmd, check=True)
+                    ], check=True)
                     new_audio, _ = sf.read(str(temp_path), dtype='float32')
                     new_rms = float(np.sqrt(np.mean(np.square(new_audio)))) if new_audio.size else 0.0
-                    gain = (new_rms / orig_rms) if orig_rms > 1e-6 else 1.0
-                    os.replace(str(temp_path), file_path)
-                    return float(gain), float(orig_rms)
-                finally:
-                    if temp_path.exists():
-                        try:
-                            temp_path.unlink()
-                        except OSError:
-                            pass
-
-            audio_np, sr = sf.read(file_path, dtype='float32')
-            current_peak = np.max(np.abs(audio_np))
-            if current_peak < 1e-6:
-                return 1.0, 0.0
-            target_linear = 10.0 ** (target_peak_db / 20.0)
-            gain_factor = target_linear / current_peak
-            normalized_audio = audio_np * gain_factor
-            temp_path = Path(file_path).with_name(f".norm_tmp_{uuid.uuid4().hex}{Path(file_path).suffix}")
-            try:
-                sf.write(str(temp_path), normalized_audio, sr, subtype=info.subtype, format=info.format)
-                os.replace(str(temp_path), file_path)
+                    gain = new_rms / orig_rms
+                else:
+                    gain = 10.0 ** (target_peak_db / 20.0) / float(np.max(np.abs(audio_np)))
+                    sf.write(str(temp_path), audio_np * gain, sr, subtype=info.subtype, format=info.format)
+                os.replace(str(temp_path), str(output))
+                return float(gain)
             finally:
-                if temp_path.exists():
-                    try:
-                        temp_path.unlink()
-                    except OSError:
-                        pass
-            return float(gain_factor), float(current_peak)
+                temp_path.unlink(missing_ok=True)
 
-    gain_factor, orig_peak = await asyncio.to_thread(_do_normalize)
-    peaks = await asyncio.to_thread(compute_audio_peaks, file_path)
-    # Audio processing yields to other edits; update only the generated peaks in
+    version = versions.get(version_id)
+    fresh = version and os.path.exists(version["file_path"]) and os.path.getmtime(version["file_path"]) >= os.path.getmtime(file_path)
+    if not fresh:
+        gain_factor = await asyncio.to_thread(_do_normalize)
+        if gain_factor is None:
+            return {"status": "normalized", "mode": mode, "gain_factor": 1.0, "project": data}
+        version = {
+            "file_path": str(output),
+            "audio_url": f"{(original['audio_url'] or '').rpartition('/')[0]}/{urllib.parse.quote(output.name)}",
+            "peaks": await asyncio.to_thread(compute_audio_peaks, str(output)),
+            "gain": gain_factor,
+        }
+    # Audio processing yields to other edits; update only the audio version in
     # the latest project instead of writing the pre-normalization snapshot back.
     data = load_project_json(project_id)
     track = next((t for t in data.get("tracks", []) if t["id"] == track_id), None)
     if not track:
         raise HTTPException(status_code=404, detail="Track was deleted during normalization")
-    track["peaks"] = peaks
+    track["audio_versions"] = {ORIGINAL_AUDIO: original, **(track.get("audio_versions") or {}), version_id: version}
+    _use_audio_version(track, version_id)
     data["updated_at"] = time.time()
     save_project_json(project_id, data)
-    label = f"{target_lufs} LUFS" if mode == "lufs" else f"Peak: {orig_peak:.3f}"
-    print(f"[Audio Studio] Normalized track '{track.get('name')}' ({label} -> Gain: {gain_factor:.2f}x)")
-    return {"status": "normalized", "mode": mode, "gain_factor": gain_factor, "project": data}
+    print(f"[Audio Studio] Normalized track '{track.get('name')}' ({label} -> Gain: {version['gain']:.2f}x)")
+    return {"status": "normalized", "mode": mode, "gain_factor": version["gain"], "project": data}
 
 
 @router.get("/{project_id}/loudness")
@@ -699,8 +724,16 @@ async def save_project_state(project_id: str, payload: ProjectSaveRequest):
                     raise HTTPException(status_code=400, detail="Invalid clip source or trim bounds")
     for tr in data.get("tracks", []):
         if tr["id"] in updated_tracks_dict:
-            tr.update(updated_tracks_dict[tr["id"]])
+            overlay = updated_tracks_dict[tr["id"]]
+            overlay.pop("audio_version", None)
+            tr.update(overlay)
             state = next(t for t in payload.tracks if t.id == tr['id'])
+            if 'audio_version' in state.model_fields_set:
+                wanted = state.audio_version or ORIGINAL_AUDIO
+                if wanted != (tr.get("audio_version") or ORIGINAL_AUDIO):
+                    if wanted not in (tr.get("audio_versions") or {}):
+                        raise HTTPException(status_code=400, detail="Unknown audio version")
+                    _use_audio_version(tr, wanted)
             if 'clips' in state.model_fields_set and state.clips is None:
                 tr.pop('clips', None)  # Undo can return to legacy full-source playback.
                 tr.pop('timeline_duration', None)
@@ -711,7 +744,7 @@ async def save_project_state(project_id: str, payload: ProjectSaveRequest):
 
 
 # -------------------------------------------------------------
-# NUMPY HANN-FADE MIXER & TRUE-PEAK LIMITER
+# NUMPY HANN-FADE MIXER & PEAK LIMITER
 # -------------------------------------------------------------
 
 @router.post("/{project_id}/render-mix")

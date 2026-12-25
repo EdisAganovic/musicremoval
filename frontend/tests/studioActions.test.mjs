@@ -40,7 +40,7 @@ function setup({ post = async () => ({ data: {} }) } = {}) {
   const audio = {
     duration: 10, trackPeakData: { current: {} }, vuLevelsRef: { current: {} },
     currentTimeRef: { current: 0 }, pauseOffsetRef: { current: 0 }, isPlayingRef: { current: false },
-    populateTrackPeaks: noop, loadTrackAudio: async () => {}, syncWebAudioGains: noop,
+    resetProjectAudio: noop, populateTrackPeaks: noop, loadTrackAudio: async () => {}, syncWebAudioGains: noop,
     stopPlayback: noop, pausePlayback: noop,
   };
   const axios = {
@@ -90,6 +90,7 @@ test('manual save uses save-state and Render flushes pending edits first', async
   await app.render.flush();
   assert.deepEqual(app.calls.map(([, url]) => url).slice(1), ['http://backend/api/project/A/save-state']);
   assert.ok('time_cuts' in app.calls[1][2].tracks[0], 'cut-time list is always saved so undo can clear it');
+  assert.equal(app.calls[1][2].tracks[0].audio_version, null, 'undo can return to the original audio');
 });
 
 test('autosave is flushed before rendering a mix', async () => {

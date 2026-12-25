@@ -121,6 +121,30 @@ class StudioReviewRegressionTests(unittest.TestCase):
         self.assertEqual(saved["volume"], .3)
         self.assertEqual(saved["peaks"]["max"], [.9])
 
+    def test_normalize_can_be_undone_redone_and_is_cleaned_up_with_the_track(self):
+        original = self.asset.read_bytes()
+        for _ in range(2):  # repeating reuses the same file
+            response = self.client.post("/api/project/demo/track/voice/normalize")
+            self.assertEqual(response.status_code, 200, response.text)
+        normalized = response.json()["project"]["tracks"][0]
+        self.assertEqual(len(normalized["audio_versions"]), 2)
+        self.assertEqual(self.asset.read_bytes(), original)
+
+        def current():
+            return service.load_project_json("demo")["tracks"][0]
+        self.assertEqual(self.save([{"id": "voice", "volume": .4}]).status_code, 200)
+        self.assertEqual(current()["file_path"], normalized["file_path"], "older clients leave the version alone")
+        self.assertEqual(self.save([{"id": "voice", "audio_version": None}]).status_code, 200)
+        self.assertEqual(Path(current()["file_path"]), self.asset)
+        self.assertNotIn("audio_version", current())
+        self.assertEqual(self.save([{"id": "voice", "audio_version": normalized["audio_version"]}]).status_code, 200)
+        self.assertEqual(current()["file_path"], normalized["file_path"])
+        self.assertEqual(self.save([{"id": "voice", "audio_version": "../../x"}]).status_code, 400)
+
+        self.assertEqual(self.client.delete("/api/project/demo/track/voice").status_code, 200)
+        self.assertFalse(self.asset.exists())
+        self.assertFalse(Path(normalized["file_path"]).exists())
+
     def test_import_preserves_edits_made_while_loading_audio(self):
         def update_while_computing_peaks(_path):
             current = service.load_project_json("demo")

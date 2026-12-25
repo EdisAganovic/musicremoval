@@ -1,7 +1,8 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import axios from "axios";
 import { BACKEND_URL } from "../../../config";
-import { makeHannCurve, generatePeaks } from "../utils/audioMath";
+import { generatePeaks } from "../utils/audioMath";
+import { cutGainPieces, scheduleCurve } from "../utils/cutEnvelope.js";
 import { SILENT_LEVELS, readStereoLevels } from "../utils/channelLevels";
 import { scheduleClips } from "../utils/scheduleClips.js";
 
@@ -92,105 +93,14 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
 
     const baseVol = track.volume ?? 1.0;
 
-    // Normalize + sort cuts so scheduling is deterministic
-    const cuts = (track.cuts || [])
-      .map(c => {
-        const s = Math.max(0, Math.min(c.start, c.end));
-        const e = Math.max(0, Math.max(c.start, c.end));
-        const dur = Math.max(0.01, e - s);
-        return {
-          start: s,
-          end: e,
-          fadeOut: Math.min(dur * 0.48, Math.max(0, (c.fade_out_ms ?? 100) / 1000.0)),
-          fadeIn: Math.min(dur * 0.48, Math.max(0, (c.fade_in_ms ?? 100) / 1000.0)),
-        };
-      })
-      .sort((a, b) => a.start - b.start)
-      .reduce((ranges, cut) => {
-        const previous = ranges[ranges.length - 1];
-        // Overlapping hard cuts form one gap; never restore gain inside it.
-        if (previous && previous.fadeOut === 0 && previous.fadeIn === 0 &&
-            cut.fadeOut === 0 && cut.fadeIn === 0 && cut.start <= previous.end) {
-          previous.end = Math.max(previous.end, cut.end);
-        } else {
-          ranges.push(cut);
-        }
-        return ranges;
-      }, []);
-
-    if (cuts.length === 0) {
-      gainNode.gain.setValueAtTime(baseVol, now);
-      return;
-    }
-
-    const hannOut = makeHannCurve(true); // 1.0 -> 0.0 (fade-out)
-    const hannIn = makeHannCurve(false); // 0.0 -> 1.0 (fade-in)
-    const scaledHannOut = new Float32Array(hannOut.length);
-    const scaledHannIn = new Float32Array(hannIn.length);
-    for (let j = 0; j < hannOut.length; j++) {
-      scaledHannOut[j] = hannOut[j] * baseVol;
-      scaledHannIn[j] = hannIn[j] * baseVol;
-    }
-
-    const tCtx = (absSec) => Math.max(now, now + (absSec - offset));
-
-    // Gain at current offset — prevents clicks when seeking mid-cut
-    let initial = baseVol;
-    for (const c of cuts) {
-      if (offset >= c.start && offset < c.start + c.fadeOut) {
-        const t = (offset - c.start) / c.fadeOut;
-        initial = baseVol * 0.5 * (1.0 + Math.cos(Math.PI * t));
-        break;
-      } else if (offset >= c.start + c.fadeOut && offset < c.end - c.fadeIn) {
-        initial = 0.0;
-        break;
-      } else if (c.fadeIn > 0 && offset >= c.end - c.fadeIn && offset < c.end) {
-        const t = (offset - (c.end - c.fadeIn)) / c.fadeIn;
-        initial = baseVol * 0.5 * (1.0 - Math.cos(Math.PI * t));
-        break;
+    for (const piece of cutGainPieces(track.cuts, offset)) {
+      const at = now + (piece.start - offset);
+      if (piece.curve) {
+        gainNode.gain.setValueAtTime(piece.curve[0] * baseVol, at);
+        scheduleCurve(gainNode.gain, piece.curve.map((value) => value * baseVol), at, now + (piece.end - offset));
+      } else {
+        gainNode.gain.setValueAtTime(piece.value * baseVol, at);
       }
-    }
-    gainNode.gain.setValueAtTime(initial, now);
-
-    cuts.forEach((cut) => {
-      const cutStart = cut.start;
-      const cutEnd = cut.end;
-      const fadeOutEnd = cut.start + cut.fadeOut;
-      const fadeInStart = cut.end - cut.fadeIn;
-
-      // 1. Fade OUT (from cutStart to cutStart + fadeOut)
-      if (cutStart > offset) {
-        gainNode.gain.setValueAtTime(baseVol, tCtx(cutStart));
-        if (cut.fadeOut > 0) {
-          gainNode.gain.setValueCurveAtTime(scaledHannOut, tCtx(cutStart), Math.max(0.0001, cut.fadeOut));
-        }
-      } else if (offset >= cutStart && offset < fadeOutEnd) {
-        gainNode.gain.linearRampToValueAtTime(0.0, tCtx(fadeOutEnd));
-      }
-
-      // 2. Pure Silence between (cutStart + fadeOut) and (cutEnd - fadeIn)
-      if (fadeOutEnd > offset) {
-        gainNode.gain.setValueAtTime(0.0, tCtx(fadeOutEnd));
-      }
-
-      // 3. Fade IN (from cutEnd - fadeIn to cutEnd)
-      if (fadeInStart > offset) {
-        if (cut.fadeIn > 0) {
-          gainNode.gain.setValueAtTime(0.0, tCtx(fadeInStart));
-          gainNode.gain.setValueCurveAtTime(scaledHannIn, tCtx(fadeInStart), Math.max(0.0001, cut.fadeIn));
-        } else {
-          // Fade in switched off: the sound comes back with a hard edge
-          gainNode.gain.setValueAtTime(baseVol, tCtx(cutEnd));
-        }
-      } else if (offset >= fadeInStart && offset < cutEnd) {
-        gainNode.gain.linearRampToValueAtTime(baseVol, tCtx(cutEnd));
-      }
-    });
-
-    // Ensure past the last cut it returns to baseVol
-    const last = cuts[cuts.length - 1];
-    if (offset >= last.end) {
-      gainNode.gain.setValueAtTime(baseVol, now);
     }
   }, []);
 
@@ -287,6 +197,9 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
       if (!trackGainNodes.current[track.id]) {
         const gNode = ctx.createGain();
         gNode.gain.value = track.volume ?? 1.0;
+        // Mono audio plays at full level on both sides, exactly like the export.
+        gNode.channelCount = 2;
+        gNode.channelCountMode = "explicit";
         trackGainNodes.current[track.id] = gNode;
 
         let panNode = null;
@@ -297,8 +210,6 @@ export function useAudioEngine({ videoRef, isLoopingRef, getProjectDuration, isA
           gNode.connect(panNode);
           panNode.connect(masterGainNode.current);
         } else {
-          gNode.channelCount = 2;
-          gNode.channelCountMode = "explicit";
           gNode.connect(masterGainNode.current);
         }
       }

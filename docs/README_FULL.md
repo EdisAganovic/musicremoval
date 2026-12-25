@@ -66,7 +66,7 @@ A professional AI-powered vocal separation and audio workstation tool with a mod
 - **AI Music Bleed Heatmap** — Scans tracks for music bleed and visualizes it for surgical cleanup
 - **Waveform Editing** — Drag-select cuts, fade handles, edge trims, and one-click silence cuts with live VU metering
 - **Per-Track Normalization** — Loudness-normalize individual tracks
-- **Pro Mixing** — NumPy Hann-fade mixer with soft-knee true-peak limiting for the final render
+- **Pro Mixing** — NumPy Hann-fade mixer with a look-ahead peak limiter for the final render
 - **Video Remux** — Mux the rendered mix back into the original video
 - **Presets** — Save and reuse project templates
 - **Undo/Redo History** — JSON snapshot-based state machine for full project history
@@ -698,7 +698,7 @@ See [docs/backend_changelog.md](docs/backend_changelog.md) and [docs/frontend_ch
 ### v0.0.21 (2026-12-05)
 - ✅ **Audio Studio**: Track selection no longer overlaps; timeline clicks now land on the right time and the playhead follows while paused
 - ✅ **Audio Studio**: Double-click a track name to rename it; redesigned track options with model info, level/pan readouts and a delete confirmation
-- ✅ **Help built in**: ⓘ explanations for Scan bleed, Normalize peak, -14 LUFS, Remux video and Export mix; per-model info box in Separation
+- ✅ **Help built in**: ⓘ explanations for Scan bleed, Normalize peak, -14 LUFS, and Remux video; per-model info box in Separation
 - ✅ **Downloader**: "Clean link automatically" option and the installed yt-dlp version
 - ✅ **Music Analyzer**: Hidden when the Antigravity CLI is not installed; shows the CLI version and lets you pick the AI model (Claude and Neon models are not offered)
 - ✅ **Library**: Faster opening (lighter folder-size endpoint, parallel loading, startup cache warm-up)

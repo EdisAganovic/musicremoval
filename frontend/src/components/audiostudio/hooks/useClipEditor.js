@@ -57,15 +57,6 @@ export function useClipEditor({ project, selection, setSelection, buffers, curre
     setSelection(null);
     setSelectedClip(null);
   };
-  // Silence keeps the length; `allStems` overrides the track/group choice.
-  const silenceRange = (trackId, start, end, allStems = false) => {
-    if (allStems) {
-      [start, end] = [Math.max(0, Math.min(start, end)), Math.max(start, end)];
-      if (!Number.isFinite(end) || end - start < .001) return;
-      commit(tracks.map(t => { const next = editable(t); return { ...next, clips: deleteClipRange(next.clips, start, end, false, fadeMs) }; }));
-      setSelection(null); setSelectedClip(null);
-    } else deleteRange(trackId, start, end, false);
-  };
   // Cut time removes the range from every stem and (on render) the video, so nothing drifts.
   const cutTime = (start, end) => {
     [start, end] = [Math.max(0, Math.min(start, end)), Math.max(start, end)];
@@ -180,6 +171,6 @@ export function useClipEditor({ project, selection, setSelection, buffers, curre
     }));
   };
   return { selectedClip, selectedTracks, setSelectedTracks, focusId, setFocusTrack, clipboard, autoFade, setAutoFade,
-    range, splitAt, deleteRange, silenceRange, cutTime, timeCuts: projectTimeCuts(tracks), copy, paste, selectClip, clearClipSelection, drag, applyFades, removeSilence, sourceDurationFor,
+    range, targetIds: targets(), splitAt, deleteRange, cutTime, timeCuts: projectTimeCuts(tracks), copy, paste, selectClip, clearClipSelection, drag, applyFades, removeSilence, sourceDurationFor,
     canPaste: !!clipboard && clipboard.projectId === project?.id && clipboard.groups.every(group => group.clips.every(c => tracks.some(t => t.id === c.source_track_id))) && (clipboard.groups.length <= targets(focusId).length || tracks.length - tracks.findIndex(t => t.id === focusId) >= clipboard.groups.length) };
 }

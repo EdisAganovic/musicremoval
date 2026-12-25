@@ -143,16 +143,47 @@ def compute_audio_peaks(file_path: str, num_points: int = 1200) -> dict:
         return {"min": [], "max": []}
 
 
-def soft_knee_limiter(
-    audio_data: np.ndarray, threshold_db: float = -0.5
+def pan_stereo(audio: np.ndarray, pan: float) -> np.ndarray:
+    """Same equal-power law as the browser's StereoPannerNode, so exports match the preview.
+
+    Panning folds the far channel into the near one instead of just turning it down.
+    """
+    pan = max(-1.0, min(1.0, pan))
+    if pan == 0.0:
+        return audio
+    left, right = audio[:, 0], audio[:, 1]
+    angle = (pan if pan > 0 else pan + 1.0) * np.pi / 2.0
+    cos, sin = np.float32(np.cos(angle)), np.float32(np.sin(angle))
+    if pan > 0:
+        return np.stack([left * cos, right + left * sin], axis=1)
+    return np.stack([left + right * cos, right * sin], axis=1)
+
+
+def peak_limiter(
+    audio_data: np.ndarray, threshold_db: float = -0.5, sample_rate: int = 44100, window_ms: float = 50.0
 ) -> np.ndarray:
-    """Applies soft-knee True-Peak limiting to prevent digital distortion."""
-    peak = np.max(np.abs(audio_data))
-    limit_val = 10.0 ** (threshold_db / 20.0)  # ~0.944 for -0.5dB
-    if peak > limit_val:
-        scale = limit_val / peak
-        return audio_data * scale
-    return audio_data
+    """Look-ahead sample-peak limiter: ducks smoothly around loud peaks only.
+
+    Both channels share one gain, so the stereo image does not move. Audio further
+    than about ``window_ms`` from a peak keeps its original level.
+    """
+    if audio_data.size == 0:
+        return audio_data
+    limit = 10.0 ** (threshold_db / 20.0)  # ~0.944 for -0.5 dB
+    peaks = np.max(np.abs(audio_data), axis=1)
+    if float(np.max(peaks)) <= limit:
+        return audio_data
+    from scipy.ndimage import minimum_filter1d, uniform_filter1d
+
+    gain = np.minimum(1.0, limit / np.maximum(peaks, 1e-9)).astype(np.float64)
+    # Holding the minimum over the combined width of both smoothing passes means
+    # smoothing can never raise the gain above what a peak needs.
+    half = max(1, int(sample_rate * window_ms / 4000.0))
+    width = 2 * half + 1
+    gain = minimum_filter1d(gain, 2 * width - 1, mode="nearest")
+    gain = uniform_filter1d(uniform_filter1d(gain, width, mode="nearest"), width, mode="nearest")
+    limited = audio_data * gain[:, None].astype(np.float32)
+    return np.clip(limited, -limit, limit)  # float rounding only
 
 
 def execute_separation_pass_sync(project_id: str, payload: Any) -> tuple[dict, list]:
@@ -398,7 +429,7 @@ def render_project_mixdown(
 ) -> str:
     """
     Renders active stems into a single master WAV with smooth Hann-window cosine crossfades
-    on cut/silenced regions and soft-knee True-Peak limiting.
+    on cut/silenced regions and look-ahead peak limiting.
     """
     check = check_cancel or (lambda: None)
     check()
@@ -460,14 +491,8 @@ def render_project_mixdown(
         gain = float(t.get("volume", 1.0))
         audio_np = audio_np * gain
 
-        # Apply track pan (constant-power panning)
-        pan = float(t.get("pan", 0.0))
-        if pan != 0.0 and audio_np.shape[1] >= 2:
-            angle = ((pan + 1.0) / 2.0) * (np.pi / 2.0)
-            left_gain = np.cos(angle)
-            right_gain = np.sin(angle)
-            audio_np[:, 0] *= left_gain
-            audio_np[:, 1] *= right_gain
+        # Apply track pan
+        audio_np = pan_stereo(audio_np, float(t.get("pan", 0.0)))
 
         # Apply region cuts with Hann cosine fade-in / fade-out envelopes
         cuts = t.get("cuts", [])
@@ -535,9 +560,9 @@ def render_project_mixdown(
         check()
         master_mix[: len(audio_np), :] += audio_np
 
-    # Apply True-Peak soft-knee limiter
+    # Turn down only the peaks that would clip
     check()
-    master_mix = soft_knee_limiter(master_mix, threshold_db=-0.5)
+    master_mix = peak_limiter(master_mix, threshold_db=-0.5, sample_rate=TARGET_SR)
 
     # Save output master mixdown WAV
     mixdown_wav = os.path.join(p_dir, "master_mixdown.wav")

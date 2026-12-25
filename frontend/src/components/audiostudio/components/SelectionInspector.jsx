@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { Link2, Link2Off, Play, Repeat, Square, VolumeX, Trash2 } from "lucide-react";
+import { Link2, Link2Off, Play, Repeat, Square } from "lucide-react";
 import { useLanguage } from "../../../i18n/LanguageContext";
 
 // Number box that keeps what you type until you press Enter or leave the field.
-function NumField({ label, value, onCommit, step = 0.1, min = 0, max, suffix, width = 64, disabled, title }) {
+export function NumField({ label, value, onCommit, step = 0.1, min = 0, max, suffix, width = 64, disabled, title }) {
   const [draft, setDraft] = useState(String(value));
   useEffect(() => setDraft(String(value)), [value]);
   const commit = () => {
@@ -45,13 +45,10 @@ export function SelectionInspector({
   selection,
   projectDuration,
   setSelectionRange,
-  deleteSelection,
   fadeOutMs,
   fadeInMs,
   setFadeOutMs,
   setFadeInMs,
-  silenceSelectionOnAll,
-  quickSilence,
   regionPlaying,
   playSelection,
   stopRegion,
@@ -60,8 +57,6 @@ export function SelectionInspector({
 }) {
   const { t } = useLanguage();
   const [lockFades, setLockFades] = useState(false);
-  const [quickSeconds, setQuickSeconds] = useState(5);
-  const [scope, setScope] = useState("all");
 
   const start = selection ? Math.min(selection.start, selection.end) : 0;
   const end = selection ? Math.max(selection.start, selection.end) : 0;
@@ -70,7 +65,6 @@ export function SelectionInspector({
   const track = selection ? tracks.find((t) => t.id === selection.trackId) : null;
   const round = (n, d = 2) => Math.round(n * 10 ** d) / 10 ** d;
 
-  const targetIds = scope === "all" ? tracks.map((t) => t.id) : [scope];
   const setOut = (ms) => {
     setFadeOutMs(Math.round(ms));
     if (lockFades) setFadeInMs(Math.round(ms));
@@ -84,15 +78,6 @@ export function SelectionInspector({
     <div className="studio-inspector" role="group" aria-label={t("st.inspector.aria")}>
       <div className="studio-inspector-group">
         <span className="studio-inspector-title">{t("st.inspector.selection")}</span>
-        <button
-          type="button"
-          disabled={!selection || len < 0.05}
-          onClick={deleteSelection}
-          className={`${btn} border-rose-500/50 text-rose-300 hover:bg-rose-500/15`}
-          title={t("st.inspector.deleteSelectionTitle")}
-        >
-          <Trash2 className="h-3.5 w-3.5" /> {t("st.inspector.deleteSelection")}
-        </button>
         {selection ? (
           <>
             <span className="max-w-[140px] truncate rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-amber-300" title={track?.name}>
@@ -157,38 +142,6 @@ export function SelectionInspector({
         </label>
       </div>
 
-      <div className="studio-inspector-group">
-        <span className="studio-inspector-title">{t("st.inspector.quickSilence")}</span>
-        <select
-          value={scope}
-          onChange={(e) => setScope(e.target.value)}
-          className="h-7 max-w-[150px] rounded-md border border-gray-700 bg-[#0c1014] px-1 text-xs text-gray-200 outline-none focus:border-amber-400"
-          aria-label={t("st.inspector.tracksAria")}
-        >
-          <option value="all">{t("st.inspector.allTracks")}</option>
-          {tracks.map((tr) => (
-            <option key={tr.id} value={tr.id}>
-              {tr.name}
-            </option>
-          ))}
-        </select>
-        <NumField label="" value={quickSeconds} step={1} min={0.1} max={Math.max(0.1, projectDuration)} suffix="s" width={56} onCommit={setQuickSeconds} />
-        <button type="button" className={`${btn} border-amber-500/40 text-amber-300 hover:bg-amber-500/15`} onClick={() => quickSilence(targetIds, "start", quickSeconds)} title={t("st.inspector.silenceFirstTitle", { sec: quickSeconds })}>
-          <VolumeX className="h-3.5 w-3.5" /> {t("st.inspector.start")}
-        </button>
-        <button type="button" className={`${btn} border-amber-500/40 text-amber-300 hover:bg-amber-500/15`} onClick={() => quickSilence(targetIds, "end", quickSeconds)} title={t("st.inspector.silenceLastTitle", { sec: quickSeconds })}>
-          <VolumeX className="h-3.5 w-3.5" /> {t("st.inspector.end")}
-        </button>
-        <button
-          type="button"
-          disabled={!selection}
-          className={`${btn} border-amber-500/40 text-amber-300 hover:bg-amber-500/15`}
-          onClick={silenceSelectionOnAll}
-          title={t("st.inspector.selAllTracksTitle")}
-        >
-          <VolumeX className="h-3.5 w-3.5" /> {t("st.inspector.selAllTracks")}
-        </button>
-      </div>
     </div>
   );
 }

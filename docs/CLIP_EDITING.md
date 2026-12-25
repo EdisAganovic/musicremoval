@@ -22,22 +22,27 @@ The shared `audio_clip_schema.py` also validates batch `TrackOverlay` snapshots;
 batch preparation copies referenced source assets, including muted dependencies.
 
 Split, trim and move preserve original source references. Gap delete leaves
-timeline positions intact. Ripple delete removes the range and shifts later
-clips on the selected tracks only. Clipboard paste inserts time on target tracks;
+timeline positions intact. Cut time removes the range from every track and the
+video, and is recorded in the project's `time_cuts`. Clipboard paste inserts time on target tracks;
 groups preserve relative offsets. Group edits commit one undo/autosave snapshot.
-Video and markers retain their original timeline positions during ripple edits.
+Markers and `bleed_regions` are stored in original (uncut) time and mapped through
+`time_cuts` for display, so they follow Cut time and its undo.
+
+Overlapping `cuts` multiply (cutEnvelope.js in the editor, NumPy in the mixdown).
+Normalize keeps the original file: `audio_versions` lists the files of a track and
+`audio_version` names the one in use (absent = original).
 
 Deleting a source track used by another track is rejected until dependent clips
 are removed. Clipboard contents are scoped to one project.
 
 ## Controls and validation
 
-- C / Cut tool: click the waveform to split; drag a time range to delete.
+- C / Scissors tool: click the waveform to split; drag a time range to delete.
 - S: split at the playhead. Drag clip headers to move, green edges to trim/restore.
-- Delete: gap delete. Shift+Delete: ripple delete on selected/grouped tracks.
-- Ctrl+C / Ctrl+X / Ctrl+V: copy, cut and insert at the playhead; destination is
-  selected in the clip toolbar. Groups use selected or consecutive tracks.
-- Fade switch: use 5 ms half-cosine fades on new cut edges; Apply fades updates
+- Delete: gap delete. Shift+Delete: Cut time, on all tracks.
+- Ctrl+C / Ctrl+X / Ctrl+V: copy, cut and insert at the playhead, into the
+  highlighted track (click a track to choose it). "Apply to" picks several tracks.
+- More > Fade at cuts: use 5 ms half-cosine fades on new cut edges; Apply fades updates
   the selected range (or clips on the target tracks when no range is selected).
 - Ctrl+wheel: zoom about the mouse. F: zoom the selection or selected clip.
   Zoom buttons anchor to the playhead; the ruler shows fine ticks in the viewport.

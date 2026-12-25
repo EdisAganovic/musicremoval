@@ -124,6 +124,28 @@ export function keepSegments(cuts, total = Number.MAX_SAFE_INTEGER) {
   return segments;
 }
 
+// Where a moment of the original timeline ended up after the cuts (null: it was cut out).
+export function timelineTimeAt(cuts, sourceTime) {
+  let t = 0;
+  for (const [s, e] of keepSegments(cuts)) {
+    if (sourceTime >= s && sourceTime < e) return t + (sourceTime - s);
+    t += e - s;
+  }
+  return null;
+}
+
+// The parts of an original-timeline region that are left after the cuts.
+export function timelineRegions(cuts, region) {
+  let t = 0;
+  return keepSegments(cuts).flatMap(([s, e]) => {
+    const from = Math.max(region.start, s);
+    const to = Math.min(region.end, e);
+    const piece = to > from ? [{ ...region, start: t + from - s, end: t + to - s }] : [];
+    t += e - s;
+    return piece;
+  });
+}
+
 // Where the original video should be when the edited timeline is at `time`.
 export function sourceTimeAt(cuts, time) {
   if (!cuts?.length) return time;

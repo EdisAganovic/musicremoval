@@ -46,7 +46,7 @@ Remove vocals or background music from any video or audio file with AI (Demucs, 
 **0.0.24**
 - Downloader: many links at once, video length and description, audio format choice, tags and cover art saved in the file, download only a part, skips what you already have, queue on the right with live progress.
 - Separation: queue panel with Cancel, time estimates, "try another model", play buttons for finished jobs and a Clear button.
-- Audio Studio: markers, loudness panel, arrow-key nudge.
+- Audio Studio: markers, loudness panel, arrow-key nudge, a simpler toolbar with one Export menu, Undo for Normalize, and exports that match the preview.
 - Library: original-link and Re-download, tags, bulk rename, "Missing files" filter.
 - Faster start and a new `setup.bat` for the one-time installs. The temp-file cleanup now works.
 

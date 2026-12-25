@@ -5,6 +5,7 @@ import { useLanguage } from "../../../i18n/LanguageContext";
 
 function TrackWaveformComponent({
   track,
+  bleedRegions,
   duration,
   currentTimeRef,
   isPlaying,
@@ -128,7 +129,7 @@ function TrackWaveformComponent({
       {children}
 
       {/* AI Bleed Highlight Regions */}
-      {track.bleed_regions?.map((b, idx) => {
+      {bleedRegions?.map((b, idx) => {
         const leftPct = (b.start / (duration || 30)) * 100;
         const widthPct = ((b.end - b.start) / (duration || 30)) * 100;
         return (
